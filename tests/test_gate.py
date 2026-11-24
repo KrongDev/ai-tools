@@ -270,3 +270,37 @@ class GateTest(KitCase):
         self.assertFalse(trees["U2"].exists())
         self.assertEqual((self.repo / "src" / "a.txt").read_text(encoding="utf-8"),
                          "하나\n둘\n")
+
+    def test_discard_moves_old_records_aside(self):
+        item = self.ready_item()
+        unit_dir = self.item_dir() / "units" / "U1"
+
+        def fail_and_discard():
+            self.to_in_qa(item, "U1")
+            self.assertEqual(self.verdict(item, "U1", "FAIL")[0], 0)
+            (unit_dir / "fix-1.md").write_text("# 조치\n", encoding="utf-8")
+            (unit_dir / "evidence").mkdir(exist_ok=True)
+            (unit_dir / "evidence" / "qa-1-test.txt").write_text("x\n", encoding="utf-8")
+            self.cli("unit", "block", item, "U1", "--reason", "r")
+            self.assertEqual(self.cli("unit", "discard", item, "U1", "--yes")[0], 0)
+
+        fail_and_discard()
+        aside = unit_dir / "discarded-1"
+        for name in ("impl.md", "qa.md", "fix-1.md", "evidence"):
+            self.assertFalse((unit_dir / name).exists(), name)
+            self.assertTrue((aside / name).exists(), name)
+        unit = state.load(self.item_dir())["units"]["U1"]
+        self.assertEqual((unit["status"], unit["fix_rounds"], unit["qa_attempts"]),
+                         ("TODO", 0, 0))
+        self.assertIn("discarded-1", (self.item_dir() / "ledger.md").read_text(encoding="utf-8"))
+        self.assertEqual(self.cli("unit", "start", item, "U1")[0], 0)
+        self.write("src/a.txt", "one\n")
+        code, _, err = self.cli("unit", "submit", item, "U1")
+        self.assertEqual(code, 1)
+        self.assertIn("missing impl.md", err)
+        self.write(f".geon-kit/items/{item}/units/U1/impl.md", "# 구현 보고\n")
+        self.assertEqual(self.cli("unit", "submit", item, "U1")[0], 0)
+        self.cli("unit", "block", item, "U1", "--reason", "r")
+        self.assertEqual(self.cli("unit", "discard", item, "U1", "--yes")[0], 0)
+        self.assertTrue((unit_dir / "discarded-2" / "impl.md").is_file())
+        self.assertTrue((aside / "fix-1.md").is_file())

@@ -8,6 +8,9 @@ from . import GeonKitError, gitutil, paths, state
 
 BASE_FIELDS = ("location", "worktree", "branch", "start_sha", "submitted_fp", "qa_fp",
                "qa_attempts", "fix_rounds", "commit", "integrated", "parked", "block_reason")
+# A discarded unit is TODO again; these records of its old run must not satisfy
+# the next `unit submit` or `unit verdict`. brief.md and note.md stay in place.
+DISCARDED_RECORDS = ("impl.md", "qa.md", "fix-*.md", "earlier-fixes-*", "evidence")
 
 
 def _run(args: list, cwd: Path) -> "subprocess.CompletedProcess":
@@ -246,6 +249,9 @@ def discard(args) -> int:
                 done = _run(git_args, location)
                 if done.returncode != 0:
                     raise GeonKitError("git %s: %s" % (git_args[0], _first_line(done)))
+        count, aside = state.set_aside(folder / "units" / args.unit, DISCARDED_RECORDS,
+                                       "discarded")
+        note = "discarded" + ("; %d records moved to %s/" % (count, aside) if count else "")
         fresh = {key: state._UNIT[key] for key in BASE_FIELDS}
-        state.apply_transition(folder, data, args.unit, "TODO", note="discarded", **fresh)
+        state.apply_transition(folder, data, args.unit, "TODO", note=note, **fresh)
     return 0

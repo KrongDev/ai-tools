@@ -4,7 +4,7 @@
 
     KIT item summary <ID>
 
-It prints the card, its status and branch, one line per unit (`U1 COMMITTED <sha> fix_rounds=<n> qa_attempts=<n>`), `unpushed: <count>`, `waivers: <count>` and `baseline_failed: <checks>`. Also read `ledger.md`, every unit's last `## Attempt` in `qa.md`, every `fix-<r>.md` (including those under `units/<U>/earlier-fixes-<k>/`, the rounds before a reset), `waivers.md` if it exists, the baseline outputs of the failed checks, and the integration check outputs. Take every statement in the report from these files, not from memory.
+It prints the card, its status and branch, one line per unit (`U1 COMMITTED <sha> fix_rounds=<n> qa_attempts=<n>`), `unpushed: <count>`, `waivers: <count>` and `baseline_failed: <checks>`. Also read `ledger.md`, every unit's last `## Attempt` in `qa.md`, every `fix-<r>.md` (including those under `units/<U>/earlier-fixes-<k>/`, the rounds before a reset, and `units/<U>/discarded-<k>/`, the run before a discard), `waivers.md` if it exists, the baseline outputs of the failed checks, and the integration check outputs. Take every statement in the report from these files, not from memory.
 
 ## 2. Write report.md
 

@@ -302,23 +302,30 @@ def _unblock(args) -> int:
     return 0
 
 
-def _set_aside_fix_reports(unit_dir: Path) -> str:
-    """Move fix-*.md into a new earlier-fixes-<k>/ so round numbering starts fresh.
+def set_aside(unit_dir: Path, patterns: tuple, prefix: str) -> tuple:
+    """Move the files and folders matching `patterns` into a new `<prefix>-<k>/`.
 
-    Without this, `unit fixed` after a reset would accept the old fix-1.md, and
-    the new rounds would overwrite reports the final report still needs.
+    Returns (count, folder name), or (0, "") when nothing matched. Used so that
+    records of an earlier run cannot satisfy a later `unit fixed`, `submit` or
+    `verdict` of the same unit, while staying readable for the report.
     """
-    reports = sorted(unit_dir.glob("fix-*.md"))
-    if not reports:
-        return ""
+    found = sorted({path for pattern in patterns for path in unit_dir.glob(pattern)})
+    if not found:
+        return 0, ""
     number = 1
-    while (unit_dir / ("earlier-fixes-%d" % number)).exists():
+    while (unit_dir / ("%s-%d" % (prefix, number))).exists():
         number += 1
-    aside = unit_dir / ("earlier-fixes-%d" % number)
+    aside = unit_dir / ("%s-%d" % (prefix, number))
     aside.mkdir()
-    for report in reports:
-        report.rename(aside / report.name)
-    return "fix rounds reset; %d fix reports moved to %s/" % (len(reports), aside.name)
+    for path in found:
+        path.rename(aside / path.name)
+    return len(found), aside.name
+
+
+def _set_aside_fix_reports(unit_dir: Path) -> str:
+    """After a round reset, `unit fixed` must not accept the old fix-1.md."""
+    count, name = set_aside(unit_dir, ("fix-*.md",), "earlier-fixes")
+    return "fix rounds reset; %d fix reports moved to %s/" % (count, name) if count else ""
 
 
 def _brief(args) -> int:
