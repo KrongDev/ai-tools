@@ -1,3 +1,5 @@
+import subprocess
+
 from helpers import KitCase
 from geon_kit import gate, state
 
@@ -225,3 +227,46 @@ class GateTest(KitCase):
         self.assertIn("hook says no", err)
         self.assertEqual(state.load(self.item_dir())["units"]["U1"]["status"], "PASSED")
         self.assertEqual(self.git("rev-list", "--count", "HEAD"), "1")
+
+    def test_conflicted_unit_is_carried_by_an_extra_unit(self):
+        item = self.ready_item(units=("U1", "U2"), batches=[["U1", "U2"]])
+        trees = {}
+        for unit, text in (("U1", "하나\n"), ("U2", "둘\n")):
+            self.cli("unit", "start", item, unit, "--worktree")
+            trees[unit] = self.repo / ".geon-kit" / "worktrees" / f"{item}-{unit}"
+            self.write("src/a.txt", text, cwd=trees[unit])
+            self.write(f".geon-kit/items/{item}/units/{unit}/impl.md", "# 구현 보고\n")
+            self.cli("unit", "submit", item, unit)
+            self.verdict(item, unit, "PASS")
+            self.cli("unit", "commit", item, unit, "-m", f"feat: {unit}")
+        self.assertEqual(self.cli("unit", "integrate", item, "U1")[0], 0)
+        code, _, err = self.cli("unit", "integrate", item, "U2")
+        self.assertEqual(code, 3)
+        self.assertIn("cherry-pick conflict for U2", err)
+        note = self.write("conflict-U2.md", "U2 충돌\n", cwd=self.tmp)
+        code, out, _ = self.cli("unit", "add", item, "--title", "U2 충돌 해결",
+                                "--note-file", str(note))
+        self.assertEqual((code, out.strip()), (0, "unit: U3"))
+        self.assertIn("next: U3 start", self.cli("resume-info", item)[1])
+        code, _, err = self.cli("unit", "start", item, "U3")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(state.load(self.item_dir())["units"]["U3"]["status"], "FIXING")
+        u2_commit = state.load(self.item_dir())["units"]["U2"]["commit"]
+        picked = subprocess.run(["git", "cherry-pick", "-n", u2_commit], cwd=str(self.repo),
+                                capture_output=True, text=True)
+        self.assertNotEqual(picked.returncode, 0)
+        self.assertIn("<<<<<<<", (self.repo / "src" / "a.txt").read_text(encoding="utf-8"))
+        self.write("src/a.txt", "하나\n둘\n")
+        self.write(f".geon-kit/items/{item}/units/U3/fix-1.md", "# 조치\n")
+        self.assertEqual(self.cli("unit", "fixed", item, "U3")[0], 0)
+        self.assertEqual(self.verdict(item, "U3", "PASS")[0], 0)
+        code, _, err = self.cli("unit", "commit", item, "U3", "-m", "feat: U2")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        code, _, err = self.cli("unit", "integrate", item, "U2", "--superseded-by", "U3")
+        self.assertEqual(code, 0, err)
+        units = state.load(self.item_dir())["units"]
+        self.assertEqual(units["U2"]["integrated"], units["U3"]["commit"])
+        self.assertFalse(trees["U2"].exists())
+        self.assertEqual((self.repo / "src" / "a.txt").read_text(encoding="utf-8"),
+                         "하나\n둘\n")

@@ -21,6 +21,8 @@ Read the brief first, completely: it is still the whole of the requirements, and
 
 Then read `impl.md`, the last `## Attempt` section of `qa.md` (only the last one is the current verdict), and the changes themselves: `git status`, `git diff HEAD`, and the untracked files.
 
+For an integration-conflict unit (its `## This unit` is a note about a cherry-pick conflict), the orchestrator has already brought the other unit's change into your directory, so the tree arrives with conflict markers: resolving them is the fix, and the markers count as the findings. Edit the files only; never stage, and never run `git cherry-pick --continue` or `--abort`.
+
 ## How to work, in order
 
 1. Reproduce each finding before you change anything. Use the reproduction QA gave (a command, or the evidence file and line) and see the failure yourself. A finding you cannot reproduce is not fixed by guessing: record what you tried and what you saw, classify it `NOT_REPRODUCED` instead of one of the causes below (it is not a mistake until it is seen), and change nothing for it. It makes the status `NEEDS_USER` only if a required check still fails.

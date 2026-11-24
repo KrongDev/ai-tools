@@ -52,4 +52,6 @@ If a check could not run at all (its output shows the command was not found, or 
 
 Run `git status --porcelain` once more. Check runs can leave files that git does not ignore (`__pycache__/`, caches, build output); such files change the content fingerprint, and then `unit verdict … PASS` refuses. If anything is listed, stop: show the files and ask the user to add ignore rules for them. Do not delete them and do not edit an ignore file unless the user asks you to.
 
+When the user has added the rules and that change is committed (or the user tells you how to handle it instead), run `KIT baseline run <ID>` again, so that the baseline is taken at the commit the units will start from, and repeat this step. When `git status --porcelain` prints nothing, go on.
+
 When the tree is clean, go to phase 2: open `references/design.md`.

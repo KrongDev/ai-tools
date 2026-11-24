@@ -56,7 +56,7 @@ Open `qa.md` and read its last section, `## Attempt <n> — <date> — PASS|FAIL
 
       KIT unit verdict <ID> <U> PASS --fingerprint <FINGERPRINT>
 
-  It prints `status: PASSED`. Go to step 6. Exit 1 `content changed since QA` or `work tree changed after submit` means files changed after submission (often check output that git does not ignore): run `git status --porcelain` in the unit's directory, show the user the files, and stop to ask for ignore rules, as in phase 1.
+  It prints `status: PASSED`. Go to step 6. Exit 1 `content changed since QA` or `work tree changed after submit` means files changed after submission (often check output that git does not ignore): run `git status --porcelain` in the unit's directory and go to `references/blocked.md` ("Check runs leave files that git does not ignore"). It is a stop for the user, not a fix inside the unit, because an ignore-file edit is outside the unit's scope.
 - `VERDICT: FAIL`:
 
       KIT unit verdict <ID> <U> FAIL
@@ -92,7 +92,7 @@ It returns `STATUS: FIXED|NEEDS_USER`, `FIX:`, `CAUSES:` (one classification per
 
 Handling by classification:
 
-- `AGENT_MISTAKE`, with `- ErrorLog: new — <title> / <symptom> / <cause> / <fix> / <guard> / <scope> / <keywords>`: record the entry yourself (the fixer never does). First look once more for an existing entry, since another unit may have recorded one since the fixer looked:
+- `AGENT_MISTAKE`, with `- ErrorLog: new` followed by the fields the fixer proposes in the fix report (title, symptom, root cause, fix, guard, scope, keywords, in whatever layout it wrote them): record the entry yourself (the fixer never does). First look once more for an existing entry, since another unit may have recorded one since the fixer looked:
 
       KIT error find --keywords <a,b,c> [--error-text-file <evidence file>]
 
@@ -105,7 +105,7 @@ Handling by classification:
 
       KIT error recur E-<n> --item <ID> --unit <U> --why "<why the existing guard did not prevent it>" --guard "<the rewritten guard>"
 
-  It prints `count: <N>`. Note the recurrence for the report: `## 해결한 문제` lists it separately as a recurrence (재발) with the entry number. Exit 3 (with `escalate: …`) means the third occurrence: go to `references/blocked.md`. Exit 1 `same unit: not a recurrence` means the entry was made in this very unit: nothing to record.
+  It prints `count: <N>`. Exit 1 `guard is not checkable`: rewrite the guard as for `error new` and run it again. Note the recurrence for the report: `## 해결한 문제` lists it separately as a recurrence (재발) with the entry number. Exit 3 (with `escalate: …`) means the third occurrence: go to `references/blocked.md`. Exit 1 `same unit: not a recurrence` means the entry was made in this very unit: nothing to record.
 - `SPEC_GAP` that the fixer filled (a detail the design was silent on): write the choice and the reason into `ledger.md` and continue.
 - `PRE_EXISTING` present in the baseline: nothing to do; QA excuses it.
 - `ENVIRONMENT`, `PRE_EXISTING` not in the baseline, or `NOT_REPRODUCED` with `STATUS: FIXED`: nothing failed because of them; write one `ledger.md` line.
@@ -128,9 +128,9 @@ It prints the tail of the output and `EXIT_CODE=<n>`. Compare every failure with
 
 1. Write a note file, for example `<dir>/integration-<k>.md`, in Korean: which check failed, the failing tests or errors copied from the output, the evidence file, and which unit's commit most likely caused it.
 2. `KIT unit add <ID> --title "<short Korean title>" --note-file <note file>` prints `unit: U<m>`.
-3. `KIT unit start <ID> U<m>` (it goes straight to `FIXING`), then `KIT unit brief <ID> U<m>`.
+3. `KIT unit start <ID> U<m>` (it goes straight to `FIXING`; an extra unit does not wait for earlier batches), then `KIT unit brief <ID> U<m>`.
 4. Dispatch `geon-kit:fixer` with `Round: 1` and, as `QA:`, the note file (there is no QA attempt yet; the note is the finding). Handle its result as in step 7.
-5. `KIT unit fixed <ID> U<m>`, then QA (step 5, attempt 1), then `KIT unit commit <ID> U<m> -m "fix: <what was fixed>"`.
+5. `KIT unit fixed <ID> U<m>`, then QA (step 5, attempt 1), then `KIT unit commit <ID> U<m> -m "fix: <…>"`. The message names the behaviour of the unit it repairs, for example `fix: 곱셈 함수 multiply가 음수에서 틀리던 문제 수정`, under the same rules as step 6: no harness paths, no item or unit ids, no verdict words.
 6. Run the integration check again.
 
 Earlier commits are never rewritten; the fix is its own commit. When no failure outside the baseline remains, go to phase 6: open `references/report.md`.

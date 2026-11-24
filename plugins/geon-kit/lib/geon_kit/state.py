@@ -294,10 +294,31 @@ def _unblock(args) -> int:
         record = unit_record(data, args.unit)
         expect(args.unit, record, {"BLOCKED"}, args.to)
         fields = {"block_reason": None}
+        note = ""
         if args.reset_rounds:
             fields["fix_rounds"] = 0
-        apply_transition(folder, data, args.unit, args.to, **fields)
+            note = _set_aside_fix_reports(folder / "units" / args.unit)
+        apply_transition(folder, data, args.unit, args.to, note=note, **fields)
     return 0
+
+
+def _set_aside_fix_reports(unit_dir: Path) -> str:
+    """Move fix-*.md into a new earlier-fixes-<k>/ so round numbering starts fresh.
+
+    Without this, `unit fixed` after a reset would accept the old fix-1.md, and
+    the new rounds would overwrite reports the final report still needs.
+    """
+    reports = sorted(unit_dir.glob("fix-*.md"))
+    if not reports:
+        return ""
+    number = 1
+    while (unit_dir / ("earlier-fixes-%d" % number)).exists():
+        number += 1
+    aside = unit_dir / ("earlier-fixes-%d" % number)
+    aside.mkdir()
+    for report in reports:
+        report.rename(aside / report.name)
+    return "fix rounds reset; %d fix reports moved to %s/" % (len(reports), aside.name)
 
 
 def _brief(args) -> int:

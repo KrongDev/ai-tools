@@ -136,16 +136,21 @@ def finished(record: dict) -> bool:
 
 
 def require_startable(data: dict, unit_id: str) -> None:
-    """Batches must exist and every earlier batch must be finished."""
+    """Batches must exist and every earlier batch must be finished.
+
+    An extra unit (an integration fix) does not wait: it repairs what an
+    earlier batch left, so waiting for that batch could deadlock. The clean
+    tree check in `unit start` still keeps two units from sharing one tree.
+    """
     if not data["batches"]:
         raise GeonKitError("plan is not checked")
+    if data["units"][unit_id].get("extra"):
+        return
     for number, batch in enumerate(data["batches"], 1):
         if unit_id in batch:
             own = number
             break
     else:
-        if data["units"][unit_id].get("extra"):
-            return
         raise GeonKitError("plan is not checked")
     for number, batch in enumerate(data["batches"][:own - 1], 1):
         for other in batch:

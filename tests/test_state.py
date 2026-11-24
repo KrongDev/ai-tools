@@ -115,6 +115,47 @@ class StateTest(KitCase):
         unit = state.load(self.item_dir())["units"]["U1"]
         self.assertEqual((unit["status"], unit["fix_rounds"]), ("FIXING", 0))
 
+    def _exhaust_rounds(self, item):
+        unit_dir = self.item_dir() / "units" / "U1"
+        for round_no in (1, 2, 3):
+            self.verdict(item, "U1", "FAIL")
+            (unit_dir / f"fix-{round_no}.md").write_text(f"# 조치 {round_no}\n",
+                                                        encoding="utf-8")
+            self.assertEqual(self.cli("unit", "fixed", item, "U1")[0], 0)
+        self.assertEqual(self.verdict(item, "U1", "FAIL")[0], 3)
+        return unit_dir
+
+    def test_reset_rounds_moves_earlier_fix_reports_aside(self):
+        item = self.ready_item()
+        self.to_in_qa(item, "U1")
+        unit_dir = self._exhaust_rounds(item)
+        self.assertEqual(self.cli("unit", "unblock", item, "U1", "--to", "FIXING",
+                                  "--reset-rounds")[0], 0)
+        self.assertEqual(sorted(p.name for p in unit_dir.glob("fix-*.md")), [])
+        aside = unit_dir / "earlier-fixes-1"
+        self.assertEqual(sorted(p.name for p in aside.iterdir()),
+                         ["fix-1.md", "fix-2.md", "fix-3.md"])
+        ledger = (self.item_dir() / "ledger.md").read_text(encoding="utf-8")
+        self.assertIn("earlier-fixes-1", ledger)
+        code, _, err = self.cli("unit", "fixed", item, "U1")
+        self.assertEqual(code, 1)
+        self.assertIn("missing fix-1.md", err)
+        self.assertEqual(state.load(self.item_dir())["units"]["U1"]["status"], "FIXING")
+        (unit_dir / "fix-1.md").write_text("# 새 조치\n", encoding="utf-8")
+        self.assertEqual(self.cli("unit", "fixed", item, "U1")[0], 0)
+        self._exhaust_rounds_after_first(item, unit_dir)
+        self.assertEqual(self.cli("unit", "unblock", item, "U1", "--to", "FIXING",
+                                  "--reset-rounds")[0], 0)
+        self.assertTrue((unit_dir / "earlier-fixes-2" / "fix-3.md").is_file())
+        self.assertEqual((aside / "fix-1.md").read_text(encoding="utf-8"), "# 조치 1\n")
+
+    def _exhaust_rounds_after_first(self, item, unit_dir):
+        for round_no in (2, 3):
+            self.verdict(item, "U1", "FAIL")
+            (unit_dir / f"fix-{round_no}.md").write_text("# 조치\n", encoding="utf-8")
+            self.assertEqual(self.cli("unit", "fixed", item, "U1")[0], 0)
+        self.assertEqual(self.verdict(item, "U1", "FAIL")[0], 3)
+
     def test_concurrent_transitions_keep_both(self):
         self.ready_item(units=("U1", "U2"))
         d = self.item_dir()

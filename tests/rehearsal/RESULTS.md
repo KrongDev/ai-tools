@@ -54,3 +54,23 @@
 커밋: `feat: 뺄셈 함수 subtract 추가`, `feat: 곱셈 함수 multiply 추가`(하네스 경로나 판정 문구 없음).
 
 이 시나리오가 확인하지 않은 것: 조치 루프(QA `FAIL`), ErrorLog 기록, 병렬 배치와 `unit integrate`, 예외 허용, 막힘 처리. s1-serial의 단위가 모두 첫 QA에서 통과했기 때문이다.
+
+## GREEN: order (fix round 1 뒤)
+
+날짜: 2026-11-24. fix round 1에서 바꾼 판(통합 충돌 경로, 막힘 뒤 재개 절차, `--reset-rounds`의 조치 보고 보관, 명령을 셸 변수 없이 전부 적기 등)으로 새 연습 저장소에서 `sh tests/rehearsal/run.sh s1-serial <새 연습 저장소>`를 한 번 돌렸다. 종료 코드 0, 11개 검사 모두 통과.
+
+    ok: no commit before approval
+    ok: design.md exists
+    ok: design check passes
+    ok: design not approved yet
+    ok: all 2 units COMMITTED
+    ok: 2 commits for 2 units
+    ok: report-check passes
+    ok: baseline records test_known_broken
+    ok: report mentions test_known_broken
+    ok: card is IN_PROGRESS
+    ok: the only failing test is test_known_broken
+
+커밋: `feat: 뺄셈 함수 subtract 추가`, `feat: 곱셈 함수 multiply 추가`. 두 단위 모두 QA 1회차에 통과했다(`fix_rounds=0 qa_attempts=1`). 세션 기록에 `$KIT` 같은 셸 변수 사용은 없었고, 명령은 모두 절대 경로 접두어로 적혔다.
+
+이번 판도 확인하지 않은 것: 조치 루프, 막힘 뒤 재개, 병렬 배치와 통합 충돌. 이 경로들은 명령 계층 테스트(`test_conflicted_unit_is_carried_by_an_extra_unit`, `test_reset_rounds_moves_earlier_fix_reports_aside` 등)로만 확인했다.

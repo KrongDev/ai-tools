@@ -37,9 +37,9 @@ It checks that the main work tree (the work branch) is clean, cherry-picks the u
 
     KIT capture --out <dir>/evidence/integrate-<U>-test.txt -- <check.test command>
 
-Compare its failures with `<dir>/baseline/test.txt`. A failure outside the baseline is handled like an integration check failure (`references/execute.md`, phase 5): an extra unit with a note, the fixer, QA, and a `fix:` commit.
+Compare its failures with `<dir>/baseline/test.txt`. A failure outside the baseline is handled like an integration check failure (`references/execute.md`, phase 5): an extra unit with a note, the fixer, QA, and a `fix:` commit. The extra unit starts right away: `unit start` of an extra unit does not wait for earlier batches, because it repairs what they left. It works in the main work tree, so finish it (through `unit commit`) before you integrate the next unit; `unit integrate` needs that tree clean.
 
-Exit 3 from `unit integrate` means the work branch's tree is dirty, the work branch is not checked out, or the cherry-pick conflicted: go to `references/blocked.md` ("Integration conflict or dirty work branch").
+Exit 3 from `unit integrate` means the work branch's tree is dirty, the work branch is not checked out, or the cherry-pick conflicted: go to `references/blocked.md` ("Integration conflict or dirty work branch"). A conflict also becomes an extra unit: after its `unit start` you run `git cherry-pick -n <the unit's commit>` in the main work tree yourself, and the fixer resolves the conflict markers it leaves.
 
 ## 5. Next batch
 

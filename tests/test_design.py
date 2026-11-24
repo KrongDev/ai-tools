@@ -170,3 +170,27 @@ class DesignTest(KitCase):
         self.assertNotIn("U2 기준", section)
         self.write(".geon-kit/items/W001/design.md", text)
         self.assertEqual(self.cli("design", "check", item)[0], 0)
+
+    def _add_extra(self, item):
+        note = self.write("note.md", "통합 실패\n", cwd=self.tmp)
+        code, out, err = self.cli("unit", "add", item, "--title", "통합 수정",
+                                  "--note-file", str(note))
+        assert code == 0, err
+        return out.split()[-1]
+
+    def test_extra_unit_starts_while_a_planned_batch_is_todo(self):
+        item = self.ready_item(["U1", "U2"])
+        self.pass_unit(item, "U1")
+        self.cli("unit", "commit", item, "U1", "-m", "feat: x")
+        extra = self._add_extra(item)
+        code, _, err = self.cli("unit", "start", item, extra)
+        self.assertEqual(code, 0, err)
+        units = state.load(self.item_dir())["units"]
+        self.assertEqual((units["U2"]["status"], units[extra]["status"]), ("TODO", "FIXING"))
+
+    def test_normal_unit_still_waits_beside_an_extra_unit(self):
+        item = self.ready_item(["U1", "U2"])
+        self._add_extra(item)
+        code, _, err = self.cli("unit", "start", item, "U2")
+        self.assertEqual(code, 1)
+        self.assertIn("U2 waits for batch 1 (U1 is TODO)", err)

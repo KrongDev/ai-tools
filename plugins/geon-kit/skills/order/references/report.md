@@ -4,7 +4,7 @@
 
     KIT item summary <ID>
 
-It prints the card, its status and branch, one line per unit (`U1 COMMITTED <sha> fix_rounds=<n> qa_attempts=<n>`), `unpushed: <count>`, `waivers: <count>` and `baseline_failed: <checks>`. Also read `ledger.md`, every unit's last `## Attempt` in `qa.md`, every `fix-<r>.md`, `waivers.md` if it exists, the baseline outputs of the failed checks, and the integration check outputs. Take every statement in the report from these files, not from memory.
+It prints the card, its status and branch, one line per unit (`U1 COMMITTED <sha> fix_rounds=<n> qa_attempts=<n>`), `unpushed: <count>`, `waivers: <count>` and `baseline_failed: <checks>`. Also read `ledger.md`, every unit's last `## Attempt` in `qa.md`, every `fix-<r>.md` (including those under `units/<U>/earlier-fixes-<k>/`, the rounds before a reset), `waivers.md` if it exists, the baseline outputs of the failed checks, and the integration check outputs. Take every statement in the report from these files, not from memory.
 
 ## 2. Write report.md
 
@@ -36,4 +36,6 @@ Then stop. Leave the card `IN_PROGRESS` until the user answers.
 
 - `push`: run `git push` (with `-u origin <branch>` when the branch has no upstream); the user is asked to approve the command. Push only when the user said so, and never open or merge a pull request unless they ask for that too.
 - `다음`: run `KIT item list` and propose the next card (the first `ORDERED` card, otherwise the first `TODO`), and ask whether to start it. Start nothing the user has not ordered. When they order it, begin again with SKILL.md "Choosing the card"; `references/prepare.md` step 3 decides its branch.
-- `마무리`: if `## 남은 이슈와 위험` lists nothing open, run `KIT item status <ID> DONE` (it refuses, with the reasons, while a unit is not committed and integrated or the report fails its check). If issues remain, keep the card open and ask whether to order a follow-up or to close it as it is; only when the user decides to close it, run `KIT item status <ID> DONE`.
+- `마무리`: if every unit is committed and integrated and `## 남은 이슈와 위험` lists nothing open, run `KIT item status <ID> DONE` (it refuses, with the reasons, while a unit is not committed and integrated or the report fails its check). If issues remain, keep the card open and ask whether to order a follow-up or to close it as it is. When the user decides to close it:
+  - every unit is committed and integrated (only risks or baseline failures remain): `KIT item status <ID> DONE`;
+  - some unit is not finished (blocked, parked, discarded or never started): `DONE` would be refused, so the choices are to keep the card open, or `KIT item status <ID> DROPPED` (closed without finishing). Before `DROPPED`, make sure `report.md` lists which units were committed (with their commits) and which were not, and run `KIT item report-check <ID>` again.

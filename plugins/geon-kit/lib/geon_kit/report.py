@@ -99,7 +99,7 @@ def _next_lines(folder: Path, data: dict, item_id: str) -> list[str]:
             if record is None:
                 continue
             status = record["status"]
-            if status == "TODO" and earlier_done:
+            if status == "TODO" and (earlier_done or record.get("extra")):
                 lines.append("next: %s start" % unit_id)
             elif status == "IMPLEMENTING":
                 lines.append("next: %s implement" % unit_id)
