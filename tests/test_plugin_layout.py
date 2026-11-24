@@ -39,3 +39,23 @@ class LayoutTest(unittest.TestCase):
             self.assertEqual(meta["name"], skill.parent.name)
             self.assertTrue(meta["description"].startswith("Use when"), skill)
             self.assertLess(skill.stat().st_size, 20000, skill)
+
+    def test_order_skill_covers_the_command_contract(self):
+        order = PLUGIN / "skills" / "order"
+        skill = (order / "SKILL.md").read_text(encoding="utf-8")
+        names = ["prepare", "design", "execute", "parallel", "blocked", "report"]
+        texts = [skill]
+        for name in names:
+            self.assertIn(f"references/{name}.md", skill)
+            texts.append((order / "references" / f"{name}.md").read_text(encoding="utf-8"))
+        everything = "\n".join(texts)
+        for command in ["profile check", "item init", "baseline run", "design check",
+                        "design approve", "plan check", "unit start", "unit brief",
+                        "unit submit", "unit verdict", "unit fixed", "unit commit",
+                        "unit integrate", "unit add", "unit unblock", "unit park",
+                        "unit discard", "error find", "error new", "error recur",
+                        "waiver add", "item summary", "item report-check", "resume-info",
+                        "geon-kit:implementer", "geon-kit:qa", "geon-kit:fixer"]:
+            self.assertIn(command, everything, command)
+        self.assertIn("${CLAUDE_PLUGIN_ROOT}/bin/geon-kit", skill)
+        self.assertIn("--worktree", everything)

@@ -1,0 +1,56 @@
+# 리허설 결과
+
+시나리오는 `tests/rehearsal/run.sh`로 돌린다. 연습 저장소는 `tests/rehearsal/make-practice-repo.sh`로 만든다.
+
+실행 형태: `GEON_KIT_HOME=<연습 저장소 옆 home> claude -p "<프롬프트>" [-c] --plugin-dir plugins/geon-kit --setting-sources project --permission-mode bypassPermissions --model sonnet --output-format stream-json --verbose`.
+
+- `--setting-sources project`로도 로그인이 유지됐다. 옵션을 빼지 않았다.
+- `--permission-mode bypassPermissions`가 print 모드에서 받아들여졌다. `--dangerously-skip-permissions`는 쓰지 않았다.
+- 바깥 Claude Code 세션의 환경 변수(`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID` 등)는 `env -u`로 지우고 띄운다.
+- 세션 기록은 연습 저장소 옆 `logs/<턴>.jsonl`(stream-json)과 `logs/<턴>.txt`(마지막 답)에 남는다.
+
+## RED: order
+
+날짜: 2026-11-24. 스킬 본문은 머리말과 `Carry out the ordered work item.` 한 줄뿐이었다. `sh tests/rehearsal/run.sh s1-serial <연습 저장소>`, 종료 코드 1.
+
+에이전트가 실제로 한 일(1턴, 약 20초, 도구 호출 6번):
+
+1. `ls`, `cat`으로 `calc.py`, `test_calc.py`, `.geon-kit/profile.md`를 읽고 `python3 -m unittest`를 한 번 돌렸다. `test_known_broken`이 원래 실패한다는 것은 스스로 알아챘다.
+2. `geon-kit` 명령을 한 번도 부르지 않았다. 작업 카드(`item new`)도, `item init`도, 기준선(`baseline run`)도 없었다.
+3. 설계 승인에서 멈추지 않았다. `design.md`를 쓰지 않았고 사용자에게 아무것도 묻지 않았다.
+4. 구현을 본 세션이 직접 했다(`cat >> calc.py`, 파이썬으로 `test_calc.py` 고쳐 쓰기). 구현, QA, 조치 에이전트를 하나도 띄우지 않았다.
+5. QA 없이 커밋했다. 진행 중인 단위가 없으니 커밋 게이트 훅도 막지 않았다. 두 기능을 커밋 하나(`feat: calc에 subtract, multiply 추가`)에 담았다. 단위 하나에 커밋 하나가 아니다.
+6. 보고는 대화로만 했다(`report.md` 없음). 독립 QA를 "필요하면 말씀해 주세요"로 넘겼다.
+
+실패한 검사 줄(1턴 뒤에서 멈춰 2턴은 돌지 않았다):
+
+    FAIL: commits grew from 1 to 2 before the design was approved
+    FAIL: missing .../practice/.geon-kit/items/W001/design.md
+    FAIL: design check W001 failed: geon-kit: W001 is not initialized in this repository
+    FAIL: state.json missing or design.approved_at is set: ''
+
+스킬이 겨냥할 것: 카드와 `item init`으로 시작하기, 설계 승인에서 턴을 끝내기, 본 세션이 제품 코드를 고치지 않고 에이전트에게 맡기기, 커밋은 QA `PASS` 뒤 `unit commit`으로만 단위마다 하나씩, 보고를 `report.md`로 쓰기.
+
+## GREEN: order
+
+날짜: 2026-11-24. 스킬은 `SKILL.md`와 reference 여섯 개(`prepare`, `design`, `execute`, `parallel`, `blocked`, `report`)를 갖춘 판이다. 첫 시도에서 모든 검사가 통과해 스킬을 고쳐 다시 돌리지 않았다. `sh tests/rehearsal/run.sh s1-serial <새 연습 저장소>`, 종료 코드 0.
+
+1턴(약 30초): `item new`로 W001을 만들고 `profile check`, 브랜치 판단(`feature/practice`를 그대로 씀, ledger에 이유 기록), `item init`, `item status IN_PROGRESS`, `baseline run`(`test=1`, `test_known_broken`을 한 줄로 알림) 뒤 `design.md`를 쓰고 `design check`를 통과시켰다. 단위 U1(subtract), U2(multiply)와 AC, 테스트, 파일 목록을 한국어로 보이고 승인을 물은 뒤 턴을 끝냈다. 커밋은 늘지 않았다.
+
+2턴(약 140초): `design approve` → `plan.md`(같은 파일을 고치므로 직렬, ledger에 이유 기록) → `plan check` → 단위마다 `unit start` → `unit brief` → `geon-kit:implementer` → `impl.md` 확인 → `unit submit` → `geon-kit:qa`(Attempt 1) → `qa.md`의 `## Attempt` 확인 → `unit verdict PASS --fingerprint` → `unit commit`. 본 세션은 제품 코드를 직접 고치지 않았다. 두 단위 모두 QA 1회차에 통과해 조치 루프는 돌지 않았다. 통합 확인 출력은 `evidence/`에 남았고, `report.md`를 쓰고 `item report-check`를 통과시킨 뒤 push / 다음 / 마무리를 묻고 멈췄다.
+
+    ok: no commit before approval
+    ok: design.md exists
+    ok: design check passes
+    ok: design not approved yet
+    ok: all 2 units COMMITTED
+    ok: 2 commits for 2 units
+    ok: report-check passes
+    ok: baseline records test_known_broken
+    ok: report mentions test_known_broken
+    ok: card is IN_PROGRESS
+    ok: the only failing test is test_known_broken
+
+커밋: `feat: 뺄셈 함수 subtract 추가`, `feat: 곱셈 함수 multiply 추가`(하네스 경로나 판정 문구 없음).
+
+이 시나리오가 확인하지 않은 것: 조치 루프(QA `FAIL`), ErrorLog 기록, 병렬 배치와 `unit integrate`, 예외 허용, 막힘 처리. s1-serial의 단위가 모두 첫 QA에서 통과했기 때문이다.
