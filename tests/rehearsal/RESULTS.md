@@ -74,3 +74,17 @@
 커밋: `feat: 뺄셈 함수 subtract 추가`, `feat: 곱셈 함수 multiply 추가`. 두 단위 모두 QA 1회차에 통과했다(`fix_rounds=0 qa_attempts=1`). 세션 기록에 `$KIT` 같은 셸 변수 사용은 없었고, 명령은 모두 절대 경로 접두어로 적혔다.
 
 이번 판도 확인하지 않은 것: 조치 루프, 막힘 뒤 재개, 병렬 배치와 통합 충돌. 이 경로들은 명령 계층 테스트(`test_conflicted_unit_is_carried_by_an_extra_unit`, `test_reset_rounds_moves_earlier_fix_reports_aside` 등)로만 확인했다.
+
+## 설치 확인
+
+날짜: 2026-11-24. 빈 임시 git 저장소에서, 개인 공간을 아직 없는 임시 경로로 두고 `run.sh`와 같은 방식(바깥 세션의 환경 변수를 `env -u`로 지움, 표준 입력 `/dev/null`, stream-json 기록)으로 한 턴을 돌렸다.
+
+    GEON_KIT_HOME=<임시>/home claude -p "세션 시작 때 받은 geon-kit working rules의 첫 번째 규칙을 그대로 옮겨 적고, 쓸 수 있는 geon-kit 스킬 이름을 나열해 줘." --plugin-dir plugins/geon-kit --setting-sources project --model sonnet --output-format stream-json --verbose
+    ls -d <임시>/home
+
+- `claude` 종료 코드 0. 세션 init 이벤트의 플러그인 목록에 `geon-kit`(`geon-kit@inline`, 버전 `0.1.0`)이 있고, 스킬은 `geon-kit:order`, `geon-kit:resume`, `geon-kit:tasks`, `geon-kit:working-rules` 네 개다.
+- `SessionStart:startup` 훅이 실행되어 `additionalContext`로 `# geon-kit working rules` 본문을 넣었다(`hook_response` 이벤트).
+- 답에 첫 번째 규칙이 원문 그대로 나왔다: `Do only the work that was ordered. Never start work nobody ordered.` 스킬 네 개(`order`, `resume`, `tasks`, `working-rules`)와 에이전트 세 개(`fixer`, `implementer`, `qa`)를 나열했다.
+- `ls -d <임시>/home`이 그 경로를 출력했다. 세션 시작 훅이 실행 전에는 없던 개인 공간 폴더를 만들었다(내용은 비어 있다). 연습 저장소의 작업 트리는 깨끗했다(`git status --porcelain` 출력 없음).
+
+`claude plugin validate . < /dev/null`, `claude plugin validate ./plugins/geon-kit < /dev/null` 모두 종료 코드 0이다. 마켓플레이스에 description이 없다는 경고와, 플러그인 디렉터리 제출 기준의 LICENSE·icon 없음 안내가 나오지만 검증 결과(`Validation passed`)는 바꾸지 않는다.

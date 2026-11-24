@@ -59,3 +59,18 @@ class LayoutTest(unittest.TestCase):
             self.assertIn(command, everything, command)
         self.assertIn("${CLAUDE_PLUGIN_ROOT}/bin/geon-kit", skill)
         self.assertIn("--worktree", everything)
+
+    def test_tasks_and_resume_skills(self):
+        tasks = (PLUGIN / "skills" / "tasks" / "SKILL.md").read_text(encoding="utf-8")
+        for needle in ["item list", "item new", "item show", "item status",
+                       "${CLAUDE_PLUGIN_ROOT}/bin/geon-kit"]:
+            self.assertIn(needle, tasks, needle)
+        resume = (PLUGIN / "skills" / "resume" / "SKILL.md").read_text(encoding="utf-8")
+        for needle in ["resume-info", "ledger.md", "next:", "git log"]:
+            self.assertIn(needle, resume, needle)
+
+    def test_readme_explains_install_and_old_hooks(self):
+        text = (ROOT / "README.md").read_text(encoding="utf-8")
+        for needle in ["geon-kit@geon-tools", "/geon-kit:order", "/geon-kit:tasks",
+                       "/geon-kit:resume", "GEON_KIT_HOME", "git_commit.sh"]:
+            self.assertIn(needle, text, needle)

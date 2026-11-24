@@ -1,0 +1,108 @@
+# geon-tools
+
+Claude Code 플러그인 마켓플레이스다. 지금은 플러그인 `geon-kit` 하나가 들어 있다.
+
+`geon-kit`은 Claude Code에서 기능 개발을 정해진 순서로 진행하게 하는 작업 흐름 도구다. 주문한 작업 하나를 설계 → 사용자 승인 → 계획 → 기능 단위별 구현·독립 QA·조치 → 단위별 커밋 → 보고까지 끌고 가고, 진행 상태와 근거를 파일로 남긴다.
+상태 변경, 횟수 세기, 커밋 가능 여부처럼 기억에 맡기면 안 되는 일은 스킬의 글이 아니라 `geon-kit` 명령과 훅이 맡는다. 같은 실수가 되풀이되면 ErrorLog와 재발 방지 규칙으로 다음 작업에 넘긴다.
+
+## 요구 사항
+
+- Python 3.9 이상(표준 라이브러리만 쓴다. 설치할 패키지는 없다)
+- git 2.25 이상
+- macOS 또는 Linux(Windows는 지원하지 않는다)
+- Claude Code
+
+## 설치
+
+Claude Code 세션 안에서:
+
+    /plugin marketplace add <이 저장소 경로>
+    /plugin install geon-kit@geon-tools
+
+`<이 저장소 경로>`는 이 저장소를 받아 둔 로컬 폴더(예: `~/dev/ai-tools`)다. 설치한 뒤 새 세션을 열면 세션 시작 때 작업 규칙이 들어온다.
+
+## 명령
+
+| 명령 | 쓰임 |
+|---|---|
+| `/geon-kit:tasks` | 작업 목록을 본다. `/geon-kit:tasks add <제목>`으로 작업 카드를 추가하고, `/geon-kit:tasks W003`으로 한 건을 본다. 카드를 "다음에 할 것"(`ORDERED`)이나 "그만둠"(`DROPPED`)으로 바꿀 수도 있다. 여기서는 작업을 시작하지 않는다. |
+| `/geon-kit:order` | 작업을 주문한다. `/geon-kit:order W003`처럼 카드를 가리키거나 `/geon-kit:order "요청 문장"`으로 카드를 만들면서 시작한다. "W003 진행해 줘"라고 말로 해도 된다. 준비 → 설계(승인을 받을 때까지 멈춤) → 계획 → 실행 → 통합 확인 → 보고의 여섯 단계를 거친다. |
+| `/geon-kit:resume` | 끊긴 작업을 이어 간다. 새 세션, 대화 압축 뒤, 막힌 단위에 대해 결정을 내린 뒤에 쓴다. 번호 없이 부르면 이 저장소에서 진행 중인 작업을 보여 주고, `/geon-kit:resume W003`은 기록을 읽어 멈춘 지점부터 계속한다. 대화 기억보다 `ledger.md`와 `git log`를 믿는다. |
+| `/geon-kit:working-rules` | 작업 규칙 한 장(주문받은 일만 한다, 커밋은 스스로 하고 push는 지시가 있을 때만 한다, 근거 없이 완료를 말하지 않는다 등). 세션을 시작할 때마다 자동으로 들어오므로 직접 부를 일은 거의 없다. |
+
+설계 승인과 push 두 곳에서는 항상 멈추고 사용자에게 묻는다. 그 밖에 요구가 갈릴 때, 조치를 세 번 하고도 실패할 때, 같은 실수가 세 번째 나올 때, 검증할 수단이 없을 때, 되돌릴 수 없는 변경이 필요할 때도 멈춘다.
+
+## 기록이 놓이는 곳
+
+기록은 두 곳에 나뉜다.
+
+**개인 공간** — 기본 `~/.geon-kit/`. 환경 변수 `GEON_KIT_HOME`을 주면 그 경로를 쓴다. 프로젝트를 넘나드는 내 것이다.
+
+- `items/W001.md`: 작업 카드(제목, 요청 원문, 프로젝트 경로, 상태, 날짜)
+- `errorlog.md`, `errors/`: ErrorLog(에이전트가 한 실수의 기록과 색인)
+- `guards.md`: 재발 방지 규칙(다음 작업의 구현 지시에 들어간다)
+
+**프로젝트 공간** — `<저장소의 주 작업 트리>/.geon-kit/`. 그 저장소 작업의 산출물이다. 안에 `*` 한 줄짜리 `.gitignore`를 두어 스스로를 무시하므로 `git status`와 이력에 나타나지 않고, 저장소의 추적 파일은 건드리지 않는다.
+
+- `profile.md`: 프로젝트 프로필(빌드·테스트 명령, 브랜치 규칙, 커밋 규칙). 첫 주문 때 초안을 만들고 사용자가 확인한다.
+- `items/W001/`: `design.md`, `plan.md`, `ledger.md`(진행 기록), `state.json`, `baseline/`(시작 커밋의 검사 결과), `units/U1/`(구현 지시, 구현 보고, QA 판정, 조치 보고, 명령 출력), `report.md`
+- `worktrees/`: 병렬로 진행하는 단위의 임시 worktree
+
+`git clean -fdx`는 프로젝트 공간을 지운다. 그때 남는 것은 개인 공간의 작업 카드와 git 이력뿐이다.
+
+## 훅이 하는 일
+
+| 장치 | 걸리는 때 | 하는 일 |
+|---|---|---|
+| 세션 주입 | 세션 시작, 재개, `/clear`, 압축 직후 | 작업 규칙, 이 프로젝트의 재발 방지 규칙 요약, 이 저장소에 진행 중인 작업이 있으면 그 번호와 `/geon-kit:resume <번호>`를 세션에 넣는다. |
+| commit 게이트 | Claude가 `git commit`을 실행하기 직전 | 그 작업 트리에 진행 중인 기능 단위가 있으면 직접 하는 `git commit`을 거부하고 단위 커밋 명령(`geon-kit unit commit`)을 쓰라고 알린다. QA를 통과한 단위만 그 명령으로 커밋된다. 진행 중인 단위가 없으면 관여하지 않는다. |
+| push 승인 | Claude가 `git push`, `gh pr create`, `gh pr merge`, `gh release create`를 실행하기 직전 | 항상 사용자 승인을 요청하고 브랜치 이름을 보여 준다. 보호 브랜치(main, master 또는 프로필에 적힌 것)면 경고를 붙인다. |
+
+같은 훅은 사용자만 할 수 있는 두 가지(예외 허용 `waiver add`, 막힌 단위의 변경 버리기 `unit discard`)에도 승인을 요청한다.
+
+### 막지 않는 것
+
+- 훅은 Claude가 실행하는 명령에만 걸린다. 사람이 자기 터미널에서 하는 커밋과 push는 막지 않는다.
+- 에이전트가 얼마나 묻지 않고 명령을 실행하는지는 세션의 권한 모드가 정한다. 플러그인은 권한 모드를 바꿀 수 없다.
+- 플러그인은 사용자 설정(`~/.claude/settings.json`)을 스스로 고치지 않는다.
+
+## 예전 전역 git 훅 걷어 내기
+
+`~/.claude/settings.json`에 `git commit`이나 `git push` 앞에서 승인을 묻는 `PreToolUse` 훅을 걸어 두었다면(예: `git_add.sh`, `git_commit.sh`, `git_push.sh`를 부르는 항목) 설치한 뒤 직접 정리한다.
+
+- **commit 승인 훅(`git_commit.sh`)은 걷어 낸다.** 이 플러그인에서는 QA를 통과한 단위를 에이전트가 스스로 커밋한다. 커밋마다 승인을 묻는 훅이 있으면 그 흐름과 어긋나고 단위마다 작업이 멈춘다. 커밋의 안전장치는 commit 게이트와 단위 커밋 명령이 맡는다.
+- **push 승인 훅(`git_push.sh`)도 걷어 낸다.** 이 플러그인의 push 승인 훅과 같은 일을 하므로 남겨 두면 push 때 두 번 묻는다.
+- **`git_add.sh`** 같은 다른 git 훅은 하는 일을 보고 정한다. 단위 커밋 명령은 스스로 그 단위의 변경을 stage하므로, `git add`마다 승인을 묻는 훅이라면 걷어 낸다.
+
+방법: `~/.claude/settings.json`을 열어 `hooks.PreToolUse` 아래에서 그 스크립트를 부르는 항목을 지우고(스크립트 파일은 남겨 둬도 된다), 새 세션을 연다. `/hooks`로 남은 훅을 확인할 수 있다.
+
+## 개발
+
+저장소 구조:
+
+    .claude-plugin/marketplace.json   마켓플레이스(geon-tools)
+    plugins/geon-kit/                 플러그인
+      skills/                         tasks, order, resume, working-rules
+      agents/                         implementer, qa, fixer
+      hooks/                          세션 주입, Bash 명령 게이트
+      bin/geon-kit, lib/geon_kit/     상태와 검사를 맡는 명령
+      templates/                      설계, 계획, 보고, 프로필, 에이전트 기록 양식
+    tests/                            명령·훅·레이아웃 테스트
+    tests/rehearsal/                  실제 세션으로 주문 흐름을 돌려 보는 리허설
+    docs/                             설계 문서와 계획
+
+테스트(저장소 루트에서, Python 3.9 하한을 지키는지 시스템 Python으로도 돌린다):
+
+    python3 -m unittest discover -s tests -v
+    /usr/bin/python3 -m unittest discover -s tests -v
+
+매니페스트 검사:
+
+    claude plugin validate . < /dev/null
+    claude plugin validate ./plugins/geon-kit < /dev/null
+
+설치하지 않고 이 작업 트리의 플러그인으로 세션 열기(바뀐 스킬과 훅을 바로 확인할 때):
+
+    claude --plugin-dir ./plugins/geon-kit
+
+개인 공간을 건드리지 않으려면 `GEON_KIT_HOME=<임시 폴더>`를 함께 준다. 리허설은 `sh tests/rehearsal/make-practice-repo.sh <빈 폴더>`로 연습 저장소를 만들고 `sh tests/rehearsal/run.sh s1-serial <연습 저장소>`로 돌린다. 결과는 `tests/rehearsal/RESULTS.md`에 적는다.
