@@ -176,3 +176,52 @@ class GateTest(KitCase):
         self.assertEqual(self.git("branch", "--list", f"geon-kit/{item}-U1"), "")
         self.assertEqual(state.load(self.item_dir())["units"]["U1"]["status"], "TODO")
 
+
+    def _committed_worktree_unit(self, item, unit):
+        self.cli("unit", "start", item, unit, "--worktree")
+        wt = self.repo / ".geon-kit" / "worktrees" / f"{item}-{unit}"
+        self.write("src/b.txt", "two\n", cwd=wt)
+        self.write(f".geon-kit/items/{item}/units/{unit}/impl.md", "# 구현 보고\n")
+        self.cli("unit", "submit", item, unit)
+        self.verdict(item, unit, "PASS")
+        self.cli("unit", "commit", item, unit, "-m", "feat: x")
+        return wt
+
+    def test_superseded_by_itself_refused(self):
+        item = self.ready_item()
+        wt = self._committed_worktree_unit(item, "U1")
+        code, _, err = self.cli("unit", "integrate", item, "U1", "--superseded-by", "U1")
+        self.assertEqual(code, 1)
+        self.assertIn("U1 cannot supersede itself", err)
+        self.assertTrue(wt.exists())
+        self.assertNotEqual(self.git("branch", "--list", f"geon-kit/{item}-U1"), "")
+        self.assertIsNone(state.load(self.item_dir())["units"]["U1"]["integrated"])
+
+    def test_superseded_by_unintegrated_worktree_unit_refused(self):
+        item = self.ready_item(units=("U1", "U2"), batches=[["U1", "U2"]])
+        wt = self._committed_worktree_unit(item, "U1")
+        self.cli("unit", "start", item, "U2", "--worktree")
+        wt2 = self.repo / ".geon-kit" / "worktrees" / f"{item}-U2"
+        self.write("src/c.txt", "three\n", cwd=wt2)
+        self.write(f".geon-kit/items/{item}/units/U2/impl.md", "# 구현 보고\n")
+        self.cli("unit", "submit", item, "U2")
+        self.verdict(item, "U2", "PASS")
+        self.cli("unit", "commit", item, "U2", "-m", "feat: y")
+        code, _, err = self.cli("unit", "integrate", item, "U1", "--superseded-by", "U2")
+        self.assertEqual(code, 1)
+        self.assertIn("U2's commit is not on the work branch", err)
+        self.assertTrue(wt.exists() and wt2.exists())
+        self.assertNotEqual(self.git("branch", "--list", f"geon-kit/{item}-U1"), "")
+        self.assertIsNone(state.load(self.item_dir())["units"]["U1"]["integrated"])
+
+    def test_commit_failure_leaves_unit_passed(self):
+        item = self.ready_item()
+        self.pass_unit(item, "U1")
+        hook = self.repo / ".git" / "hooks" / "pre-commit"
+        hook.write_text("#!/bin/sh\necho hook says no >&2\nexit 1\n")
+        hook.chmod(0o755)
+        code, _, err = self.cli("unit", "commit", item, "U1", "-m", "x")
+        self.assertEqual(code, 1)
+        self.assertIn("hook says no", err)
+        self.assertEqual(state.load(self.item_dir())["units"]["U1"]["status"], "PASSED")
+        self.assertEqual(self.git("rev-list", "--count", "HEAD"), "1")

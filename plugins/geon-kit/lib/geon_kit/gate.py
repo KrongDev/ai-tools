@@ -153,10 +153,15 @@ def integrate(args) -> int:
             raise GeonKitError("%s is not a committed worktree unit" % args.unit)
         location = _own_location(data, record, main_root, args.id, args.unit)
         if args.superseded_by:
+            if args.superseded_by == args.unit:
+                raise GeonKitError("%s cannot supersede itself" % args.unit)
             other = state.unit_record(data, args.superseded_by)
             if other["status"] != "COMMITTED" or not other["commit"]:
                 raise GeonKitError("%s is not committed" % args.superseded_by)
-            result = other["commit"]
+            result = other["integrated"] if other["worktree"] else other["commit"]
+            if not result or _run(["merge-base", "--is-ancestor", result, data["branch"]],
+                                  main_root).returncode != 0:
+                raise GeonKitError("%s's commit is not on the work branch" % args.superseded_by)
         else:
             target = _worktree_holding(data["branch"], main_root)
             if target is None:
