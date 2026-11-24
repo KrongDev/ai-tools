@@ -5,13 +5,15 @@ import sys
 from pathlib import Path
 from typing import Callable
 
-from . import GeonKitError, __version__
+from . import GeonKitError, __version__, items
 
 # Command groups. A group is a function that adds its subparser(s) to the
 # top-level `subparsers` and sets `func=<handler>` as a default. A handler takes
 # the parsed `args` (with `args.home` and `args.repo` already resolved) and
 # returns an exit code. Later tasks add one entry here; nothing else changes.
-GROUPS: dict[str, Callable[[argparse._SubParsersAction], None]] = {}
+GROUPS: dict[str, Callable[[argparse._SubParsersAction], None]] = {
+    "item": items.register,
+}
 
 
 def build_parser() -> argparse.ArgumentParser:
