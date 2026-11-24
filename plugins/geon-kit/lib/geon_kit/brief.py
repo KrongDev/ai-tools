@@ -40,11 +40,13 @@ def _checks(cwd: Path) -> str:
     return "\n".join(lines) if lines else "(none)"
 
 
-def _records(unit_dir: Path) -> str:
+def _records(item_dir: Path, unit_dir: Path) -> str:
     return "\n".join(["- impl: %s" % (unit_dir / "impl.md"),
                       "- qa: %s" % (unit_dir / "qa.md"),
                       "- fix: %s" % (unit_dir / "fix-<n>.md"),
-                      "- evidence: %s/" % (unit_dir / "evidence")])
+                      "- evidence: %s/" % (unit_dir / "evidence"),
+                      "- baseline: %s/" % (item_dir / "baseline"),
+                      "- waivers: %s" % (item_dir / "waivers.md")])
 
 
 def _compose(title: str, parts: list[tuple[str, str]]) -> str:
@@ -77,7 +79,7 @@ def write(cwd: Path, home: Path, item_id: str, unit_id: str) -> Path:
             ("Plan for this unit", plan_part),
             ("Guards", _guards(cwd, home, unit_text)),
             ("Checks", _checks(cwd)),
-            ("Records", _records(unit_dir)),
+            ("Records", _records(folder, unit_dir)),
             ("Rules", "\n".join(RULES)),
         ])
         target = unit_dir / "brief.md"
