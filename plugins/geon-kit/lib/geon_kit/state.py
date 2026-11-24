@@ -156,10 +156,18 @@ def _start(args) -> int:
         expect(args.unit, record, {"TODO"}, "IMPLEMENTING")
         design.require_approved(folder, data)
         design.require_startable(data, args.unit)
-        _require_clean(args.repo)
-        location = str(gitutil.toplevel(args.repo))
-        apply_transition(folder, data, args.unit, "IMPLEMENTING",
-                         location=location, start_sha=gitutil.head_sha(args.repo))
+        fields = {}
+        if args.worktree:
+            from . import gate
+            path = gate.new_worktree(paths.repo_main_root(args.repo), data, args.id, args.unit)
+            _require_clean(path)
+            location = str(path)
+            fields = {"worktree": True, "branch": gate.branch_name(args.id, args.unit)}
+        else:
+            _require_clean(args.repo)
+            location = str(gitutil.toplevel(args.repo))
+        apply_transition(folder, data, args.unit, "IMPLEMENTING", location=location,
+                         start_sha=gitutil.head_sha(Path(location)), **fields)
     print("location: %s" % location)
     return 0
 
@@ -267,10 +275,22 @@ def _brief(args) -> int:
     return 0
 
 
+def _gate_command(name: str):
+    def run(args) -> int:
+        from . import gate
+        return getattr(gate, name)(args)
+    return run
+
+
 def register(subparsers) -> None:
     group = subparsers.add_parser("unit", help="unit state").add_subparsers(
         dest="cmd", metavar="COMMAND", required=True)
-    for name, func in (("start", _start), ("fingerprint", _fingerprint),
+    p = group.add_parser("start")
+    p.add_argument("id")
+    p.add_argument("unit")
+    p.add_argument("--worktree", action="store_true")
+    p.set_defaults(func=_start)
+    for name, func in (("fingerprint", _fingerprint),
                        ("submit", _submit), ("fixed", _fixed), ("brief", _brief)):
         p = group.add_parser(name)
         p.add_argument("id")
@@ -293,3 +313,23 @@ def register(subparsers) -> None:
     p.add_argument("--to", required=True, choices=UNBLOCK_TARGETS)
     p.add_argument("--reset-rounds", action="store_true")
     p.set_defaults(func=_unblock)
+    p = group.add_parser("commit")
+    p.add_argument("id")
+    p.add_argument("unit")
+    p.add_argument("-m", "--message", required=True)
+    p.set_defaults(func=_gate_command("commit"))
+    p = group.add_parser("integrate")
+    p.add_argument("id")
+    p.add_argument("unit")
+    p.add_argument("--superseded-by")
+    p.set_defaults(func=_gate_command("integrate"))
+    for name in ("park", "unpark"):
+        p = group.add_parser(name)
+        p.add_argument("id")
+        p.add_argument("unit")
+        p.set_defaults(func=_gate_command(name))
+    p = group.add_parser("discard")
+    p.add_argument("id")
+    p.add_argument("unit")
+    p.add_argument("--yes", action="store_true")
+    p.set_defaults(func=_gate_command("discard"))
