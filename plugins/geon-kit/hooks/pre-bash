@@ -1,0 +1,9 @@
+#!/bin/sh
+# Hand a Bash tool call to the gate only when it could matter.
+input=$(cat)
+case "$input" in
+  *git*|*"gh "*|*geon-kit*) ;;
+  *) exit 0 ;;
+esac
+dir=$(cd "$(dirname "$0")" && pwd)
+printf '%s' "$input" | python3 "$dir/../bin/geon-kit" hook pre-bash
