@@ -5,7 +5,7 @@ import os
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import GeonKitError, gitutil, items, locking, paths
+from . import GeonKitError, gitutil, items, locking, paths, profile
 
 IN_FLIGHT = {"IMPLEMENTING", "IN_QA", "FIXING", "PASSED"}
 MAX_FIX_ROUNDS = 3
@@ -107,7 +107,7 @@ def _init(args) -> int:
     if not gitutil.is_clean(args.repo):
         raise GeonKitError("working tree has uncommitted changes", 3)
     branch = gitutil.current_branch(args.repo)
-    if branch in ("main", "master", args.base_branch):
+    if branch in profile.protected(args.repo) + [args.base_branch]:
         raise GeonKitError("on protected branch: %s" % branch, 3)
     for other in items.ALL(home):
         if (other.get("id") != args.id and other.get("branch") == branch

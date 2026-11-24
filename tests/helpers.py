@@ -114,3 +114,15 @@ class KitCase(unittest.TestCase):
         self.to_in_qa(item_id, unit, change)
         code, _, err = self.verdict(item_id, unit, "PASS")
         assert code == 0, err
+
+    def profile(self, **over):
+        from geon_kit import mdfront, paths
+        meta = {"name": "practice", "base_branch": "main", "protected_branches": "main,master",
+                "branch_pattern": "feature/{slug}",
+                "commit_convention": "Conventional Commits, 한국어 설명",
+                "check.format": "", "check.lint": "", "check.build": "", "check.test": "true",
+                "check.integration": "", "conventions": ""}
+        for key, value in over.items():
+            meta[key.replace("check_", "check.") if key.startswith("check_") else key] = value
+        space = paths.project_space(self.repo, create=True)
+        mdfront.write(space / "profile.md", meta, "# 프로젝트 프로필\n")
