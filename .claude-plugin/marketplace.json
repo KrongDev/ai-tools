@@ -1,0 +1,13 @@
+{
+  "name": "geon-tools",
+  "owner": {
+    "name": "geon"
+  },
+  "plugins": [
+    {
+      "name": "geon-kit",
+      "source": "./plugins/geon-kit",
+      "description": "Work-flow kit: cards, units, QA gates and recurrence guards for Claude Code"
+    }
+  ]
+}
