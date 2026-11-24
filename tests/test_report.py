@@ -57,6 +57,29 @@ class ReportTest(KitCase):
         self.assertIn("unpushed: 0", out)
         self.assertIn("baseline_failed: -", out)
 
+    def test_summary_shows_the_sha_on_the_work_branch(self):
+        item = self.ready_item(units=("U1", "U2"), batches=[["U1", "U2"]])
+        self.cli("unit", "start", item, "U2", "--worktree")
+        wt = self.repo / ".geon-kit" / "worktrees" / f"{item}-U2"
+        self.write("src/b.txt", "two\n", cwd=wt)
+        self.write(f".geon-kit/items/{item}/units/U2/impl.md", "# 구현 보고\n")
+        self.cli("unit", "submit", item, "U2")
+        self.verdict(item, "U2", "PASS")
+        self.assertEqual(self.cli("unit", "commit", item, "U2", "-m", "feat: 둘째")[0], 0)
+        self.write("src/other.txt", "moved on\n")
+        self.git("add", "src/other.txt")
+        self.git("commit", "-q", "-m", "chore: work branch moved")
+        self.assertEqual(self.cli("unit", "integrate", item, "U2")[0], 0)
+        record = state.load(self.item_dir())["units"]["U2"]
+        self.assertNotEqual(record["commit"], record["integrated"])
+        out = self.cli("item", "summary", item)[1]
+        self.assertIn("U2 COMMITTED %s " % record["integrated"][:7], out)
+        data = state.load(self.item_dir())
+        log = self.git("log", "--format=%h", "--abbrev=7",
+                       "%s..%s" % (data["base_sha"], data["branch"])).split()
+        self.assertIn(record["integrated"][:7], log)
+        self.assertNotIn(record["commit"][:7], log)
+
     def test_resume_info_outside_a_repository_does_not_raise(self):
         from geon_kit import report
         plain = self.tmp / "plain"

@@ -74,8 +74,11 @@ def cmd_summary(args) -> int:
     print("item: %s %s\nstatus: %s\nbranch: %s" % (args.id, meta.get("title", ""),
                                                    meta.get("status", ""), branch))
     for unit_id, record in data["units"].items():
+        # The sha on the work branch: a worktree unit's own commit is replaced
+        # there by its integration (a cherry-pick, or the superseding unit's commit).
+        sha = record.get("integrated") or record["commit"]
         print("%s %s %s fix_rounds=%d qa_attempts=%d" % (
-            unit_id, record["status"], (record["commit"] or "-")[:7] if record["commit"] else "-",
+            unit_id, record["status"], sha[:7] if sha else "-",
             record["fix_rounds"], record["qa_attempts"]))
     upstream = gitutil.git(["rev-parse", "--abbrev-ref", branch + "@{upstream}"],
                            args.repo, check=False)

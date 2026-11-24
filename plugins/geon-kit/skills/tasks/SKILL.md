@@ -38,7 +38,7 @@ Run `KIT item show <ID>`. It prints the card: the header lines (`id`, `title`, `
     KIT item status <ID> <STATUS>
 
 - The user wants it done next: `ORDERED` (allowed from `TODO`).
-- The user gives it up: `DROPPED` (allowed from any status except `DONE`).
+- The user gives it up: `DROPPED` (allowed from any status except `DONE` and `DROPPED`).
 - The user wants a dropped card back: `TODO` (allowed from `DROPPED`).
 
 `IN_PROGRESS`, `BLOCKED` and `DONE` belong to the `order` flow; do not set them here. Exit 1 `illegal transition: A -> B` means the change is not allowed from the card's present status: tell the user, and run nothing else.
