@@ -261,11 +261,17 @@ def _unblock(args) -> int:
     return 0
 
 
+def _brief(args) -> int:
+    from . import brief
+    print("brief: %s" % brief.write(args.repo, paths.home(args.home), args.id, args.unit))
+    return 0
+
+
 def register(subparsers) -> None:
     group = subparsers.add_parser("unit", help="unit state").add_subparsers(
         dest="cmd", metavar="COMMAND", required=True)
     for name, func in (("start", _start), ("fingerprint", _fingerprint),
-                       ("submit", _submit), ("fixed", _fixed)):
+                       ("submit", _submit), ("fixed", _fixed), ("brief", _brief)):
         p = group.add_parser(name)
         p.add_argument("id")
         p.add_argument("unit")
