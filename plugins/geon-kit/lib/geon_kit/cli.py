@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 from typing import Callable
 
-from . import GeonKitError, __version__, capture, design, errors, items, profile, state
+from . import GeonKitError, __version__, capture, design, errors, items, profile, report, state, waivers
 
 # Command groups. A group is a function that adds its subparser(s) to the
 # top-level `subparsers` and sets `func=<handler>` as a default. A handler takes
@@ -21,6 +21,8 @@ GROUPS: dict[str, Callable[[argparse._SubParsersAction], None]] = {
     "baseline": capture.register_baseline,
     "error": errors.register,
     "guard": errors.register_guard,
+    "waiver": waivers.register,
+    "resume-info": report.register_resume,
 }
 
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import sys
 from pathlib import Path
 
 from . import GeonKitError, locking, mdfront, paths
@@ -114,8 +115,27 @@ def _show(args) -> int:
 
 
 def _status(args) -> int:
-    change_status(paths.home(args.home), args.id, args.status)
+    home = paths.home(args.home)
+    if args.status == "DONE":
+        meta, _ = load(home, args.id)
+        if "DONE" in TRANSITIONS.get(meta.get("status", ""), set()):
+            from . import report
+            problems = report.done_problems(meta)
+            if problems:
+                print("\n".join(problems), file=sys.stderr)
+                return 1
+    change_status(home, args.id, args.status)
     return 0
+
+
+def _report_check(args) -> int:
+    from . import report
+    return report.cmd_check(args)
+
+
+def _summary(args) -> int:
+    from . import report
+    return report.cmd_summary(args)
 
 
 def register(subparsers) -> None:
@@ -141,3 +161,7 @@ def register(subparsers) -> None:
     p.add_argument("id")
     p.add_argument("status", choices=STATUSES)
     p.set_defaults(func=_status)
+    for name, func in (("report-check", _report_check), ("summary", _summary)):
+        p = group.add_parser(name)
+        p.add_argument("id")
+        p.set_defaults(func=func)

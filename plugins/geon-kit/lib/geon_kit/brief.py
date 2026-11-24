@@ -62,14 +62,19 @@ def write(cwd: Path, home: Path, item_id: str, unit_id: str) -> Path:
         record = state.unit_record(data, unit_id)
         design_text = (folder / "design.md").read_text(encoding="utf-8")
         plan_text = (folder / "plan.md").read_text(encoding="utf-8")
-        unit_text = design.unit_section(design_text, unit_id)
+        unit_text = design.unit_section(design_text, unit_id) if not record.get("extra") else ""
         unit_dir = folder / "units" / unit_id
+        plan_part = design.unit_section(plan_text, unit_id)
+        if record.get("extra"):
+            note = unit_dir / "note.md"
+            unit_text = note.read_text(encoding="utf-8").strip() if note.is_file() else ""
+            plan_part = "(integration fix: see This unit)"
         (unit_dir / "evidence").mkdir(parents=True, exist_ok=True)
         text = _compose("# Brief — %s %s %s" % (item_id, unit_id, record["title"]), [
             ("Where to work", _where(cwd, data, record)),
             ("Scope", design.sections(design_text).get("범위", "")),
             ("This unit", unit_text),
-            ("Plan for this unit", design.unit_section(plan_text, unit_id)),
+            ("Plan for this unit", plan_part),
             ("Guards", _guards(cwd, home, unit_text)),
             ("Checks", _checks(cwd)),
             ("Records", _records(unit_dir)),

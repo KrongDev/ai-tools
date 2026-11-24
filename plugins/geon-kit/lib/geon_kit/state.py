@@ -69,10 +69,17 @@ def unit_record(data: dict, unit_id: str) -> dict:
     return data["units"][unit_id]
 
 
+def _may_move(record: dict, to: str) -> bool:
+    current = record["status"]
+    if to in TRANSITIONS.get(current, set()):
+        return True
+    return current == "TODO" and to == "FIXING" and bool(record.get("extra"))
+
+
 def expect(unit_id: str, record: dict, allowed: set, to: str) -> None:
     """Refuse unless the unit is in one of `allowed` and the table allows the move."""
     current = record["status"]
-    if current not in allowed or to not in TRANSITIONS.get(current, set()):
+    if current not in allowed or not _may_move(record, to):
         raise GeonKitError("illegal transition for %s: %s -> %s" % (unit_id, current, to))
 
 
@@ -81,7 +88,7 @@ def apply_transition(item_dir: Path, data: dict, unit_id: str, to: str,
     """Caller must hold the lock. Validates, mutates and saves; nothing changes on refusal."""
     record = unit_record(data, unit_id)
     current = record["status"]
-    if to not in TRANSITIONS.get(current, set()):
+    if not _may_move(record, to):
         raise GeonKitError("illegal transition for %s: %s -> %s" % (unit_id, current, to))
     record.update(fields)
     record["status"] = to
@@ -153,7 +160,8 @@ def _start(args) -> int:
     with locked(folder):
         data = load(folder)
         record = unit_record(data, args.unit)
-        expect(args.unit, record, {"TODO"}, "IMPLEMENTING")
+        target = "FIXING" if record.get("extra") else "IMPLEMENTING"
+        expect(args.unit, record, {"TODO"}, target)
         design.require_approved(folder, data)
         design.require_startable(data, args.unit)
         fields = {}
@@ -166,9 +174,32 @@ def _start(args) -> int:
         else:
             _require_clean(args.repo)
             location = str(gitutil.toplevel(args.repo))
-        apply_transition(folder, data, args.unit, "IMPLEMENTING", location=location,
+        apply_transition(folder, data, args.unit, target, location=location,
                          start_sha=gitutil.head_sha(Path(location)), **fields)
     print("location: %s" % location)
+    return 0
+
+
+def _add(args) -> int:
+    try:
+        note = Path(args.note_file).read_text(encoding="utf-8")
+    except OSError as exc:
+        raise GeonKitError("cannot read note file: %s" % exc)
+    folder = _open(args)
+    with locked(folder):
+        data = load(folder)
+        if not data["batches"]:
+            raise GeonKitError("plan is not checked")
+        number = max([int(u[1:]) for u in data["units"] if u[1:].isdigit()], default=0) + 1
+        unit_id = "U%d" % number
+        unit_dir = folder / "units" / unit_id
+        unit_dir.mkdir(parents=True, exist_ok=True)
+        (unit_dir / "note.md").write_text(note, encoding="utf-8")
+        data["units"][unit_id] = dict(_UNIT, title=args.title, extra=True)
+        data["batches"].append([unit_id])
+        save(folder, data)
+        _append_ledger(folder, "- %s %s added (integration fix)" % (paths.now(), unit_id))
+    print("unit: %s" % unit_id)
     return 0
 
 
@@ -290,6 +321,11 @@ def register(subparsers) -> None:
     p.add_argument("unit")
     p.add_argument("--worktree", action="store_true")
     p.set_defaults(func=_start)
+    p = group.add_parser("add")
+    p.add_argument("id")
+    p.add_argument("--title", required=True)
+    p.add_argument("--note-file", required=True)
+    p.set_defaults(func=_add)
     for name, func in (("fingerprint", _fingerprint),
                        ("submit", _submit), ("fixed", _fixed), ("brief", _brief)):
         p = group.add_parser(name)
