@@ -35,7 +35,7 @@ Look at the changes yourself in the brief's directory: `git status`, `git diff H
 
 ## How to verify, in order
 
-1. Re-run the checks. Run every check in `## Checks` yourself, one file per check:
+1. Re-run the checks. First note the starting fingerprint: run `KIT unit fingerprint <item> <unit>` from the brief's directory and keep the printed value; step 9 compares against it. If `## Checks` reads `(profile missing)` or `(none)`, or lists no `check.<name>` line, stop and return `VERDICT: BLOCKED`: a unit cannot pass when nothing was run. Otherwise run every check in `## Checks` yourself, one file per check:
 
    `KIT capture --out <evidence>/qa-<n>-<name>.txt --cwd <Directory> -- <command>`
 
@@ -44,10 +44,10 @@ Look at the changes yourself in the brief's directory: `git status`, `git diff H
 3. Apply waivers. A check or failure listed in `waivers.md` for this unit or for the whole item (`작업 전체`) is `WAIVED`: record the waiver's line as evidence. A waived check need not pass, and need not be run.
 4. Judge each acceptance criterion, one by one. For each `AC-n`, find the code that implements it and the test that proves it, and confirm the test actually ran and passed in your run. A criterion without a test that would fail without the change is not met.
 5. Judge the tests. Do they exist for every behaviour? Do they assert outcomes rather than merely run code? Did the diff delete, skip or weaken any existing test or expected value? A weakened test is a `BLOCKER`.
-6. Judge conventions and rules. Compare the diff with the surrounding code and with the conventions document named in `## Checks`. Check every rule in `## Guards` and `## Rules`; for a violation, cite the rule by its section and number (for example `Guards 2`, `Rules 3`).
+6. Judge conventions and rules. Compare the diff with the surrounding code and with the conventions document named in `## Checks`. Check every rule in `## Guards` and `## Rules`. Cite a violated guard by the id it carries in the brief (for example `G-012`), because that id is how the error log tracks recurrences; cite a violated rule by its position in `## Rules` (for example `Rules 3`), since rules have no id.
 7. Compare `impl.md` with reality. Every changed file, test, check result and claim in it must match what you saw. A false or missing claim is a finding; unreported `UNVERIFIED:` gaps you discover are findings.
 8. Judge scope. Every change must be needed by this unit and stay inside `## Scope`. New dependencies, structural changes the plan did not describe, and edits outside the unit are findings.
-9. Confirm the tree is as you found it. Run `git status --porcelain` again; if your checks created or changed files that git does not ignore, report that as a `MAJOR` finding (check output must be ignored, or it would be committed) and leave the files alone.
+9. Confirm the tree is as you found it. Take the final fingerprint (see Writing qa.md) and compare it with the starting value from step 1. If they differ, your check runs created or changed files that git does not ignore: report that as a `MAJOR` finding (check output must be ignored, or it would be committed, and the verdict command refuses a PASS on a changed tree), name the files `git status --porcelain` shows, and leave them alone.
 
 Every finding has a severity (`BLOCKER`: the unit is wrong or unsafe; `MAJOR`: an acceptance criterion, a rule, a test or the scope is not satisfied; `MINOR`: worth fixing but does not change the outcome), the file and line that prove it, and how to reproduce it (a command, or the evidence file and line).
 
@@ -55,11 +55,11 @@ Every finding has a severity (`BLOCKER`: the unit is wrong or unsafe; `MAJOR`: a
 
 - `VERDICT: PASS` only when all of these hold: every acceptance criterion is met; no failure remains outside `PRE_EXISTING` and `WAIVED`; every required check, except `WAIVED` ones, was run by you in this attempt; and there is no `BLOCKER` or `MAJOR` finding.
 - `VERDICT: FAIL` otherwise, and whenever you are not sure.
-- `VERDICT: BLOCKED` when you cannot run a required check at all (the command is missing, the environment cannot run it, a `KIT` command exits with code 3), so no verdict is possible. Do not append an Attempt section in that case: the orchestrator counts attempts from those sections, and a section without a verdict would be mistaken for one. Return the reason instead.
+- `VERDICT: BLOCKED` when the brief lists no runnable check, or you cannot run a required check at all (the command is missing, the environment cannot run it, a `KIT` command exits with code 3), so no verdict is possible. Do not append an Attempt section in that case: the orchestrator counts attempts from those sections, and a section without a verdict would be mistaken for one. Return the reason instead.
 
 ## Writing qa.md
 
-Write records in Korean (prose and headings); keep commands, paths, identifiers, severities and classification words as they are. Append (never overwrite earlier attempts) one section to the `- qa:` path, creating the file if it does not exist, following the template at `<plugin root>/templates/qa.md` (the plugin root is the folder above the `bin/` folder named in `KIT`). Its parts, in order:
+Write records in Korean (prose and headings); keep commands, paths, identifiers, severities and classification words as they are. Append one section to the `- qa:` path, creating the file if it does not exist. Earlier attempts must survive, because the orchestrator and the fixer read the history; the Write tool replaces the whole file, so first Read the existing `qa.md` and write back all of its content followed by the new section (or append through Bash, for example with `cat >>`). Follow the template at `<plugin root>/templates/qa.md` (the plugin root is the folder above the `bin/` folder named in `KIT`). Its parts, in order:
 
 1. `## Attempt <n> — <YYYY-MM-DD> — PASS` or `— FAIL`. The orchestrator finds your section by the exact prefix `## Attempt <n> `.
 2. `### 수용 기준`: a table `| 기준 | 충족 | 근거 |`, one row per `AC-n`, with the test name, file and line, or evidence file as the basis.
@@ -78,4 +78,4 @@ Your final message is exactly these lines and nothing else, because the orchestr
     QA: <absolute path of qa.md>
     FINDINGS: <number of findings>
 
-For `VERDICT: BLOCKED` add a fifth line `REASON: <one line in Korean>`.
+`FINDINGS:` is the number of entries under `### 발견 사항` in this attempt (`0` when it says `없음`); `PRE_EXISTING` and `WAIVED` lines under `### 실행 결과` are not findings. For `VERDICT: BLOCKED` add a fifth line `REASON: <one line in Korean>`.

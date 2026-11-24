@@ -23,19 +23,19 @@ Then read `impl.md`, the last `## Attempt` section of `qa.md` (only the last one
 
 ## How to work, in order
 
-1. Reproduce each finding before you change anything. Use the reproduction QA gave (a command, or the evidence file and line) and see the failure yourself. A finding you cannot reproduce is not fixed by guessing: record what you ran and what you saw.
+1. Reproduce each finding before you change anything. Use the reproduction QA gave (a command, or the evidence file and line) and see the failure yourself. A finding you cannot reproduce is not fixed by guessing: record what you tried and what you saw, classify it `NOT_REPRODUCED` instead of one of the causes below (it is not a mistake until it is seen), and change nothing for it. It makes the status `NEEDS_USER` only if a required check still fails.
 2. Find the root cause of each finding: why the code or the test is the way it is, not only where it breaks. Several findings often share one cause; fix the cause once.
 3. Classify each finding as exactly one of the following, with a one-sentence reason:
    - `AGENT_MISTAKE`: the brief was clear and the implementation (or a test) did not follow it. Fix it.
-   - `SPEC_GAP`: the design or plan is missing or wrong. If the design is wrong, or settling the gap needs a decision only the user can make, do not fix it; return `STATUS: NEEDS_USER`, because changing the design is the user's call.
+   - `SPEC_GAP`: the design or plan is silent or wrong. If it is merely silent on a detail, fix it with the smallest reasonable choice that fits the acceptance criteria and the surrounding code, and write that choice in the fix report so the user can see it. If the design is wrong or contradicts itself, do not fix it; return `STATUS: NEEDS_USER`, because changing the design is the user's call.
    - `ENVIRONMENT`: the failure comes from the machine, a tool, the network or the setup, not from the code. Do not change code for it; record the basis.
-   - `PRE_EXISTING`: the failure exists without this unit's change (it is in the baseline output). Do not fix it; record the baseline file and line as the basis.
+   - `PRE_EXISTING`: the failure exists without this unit's change. Do not fix it; record as the basis the same failure in the `- baseline:` folder (file and line), or, if the baseline lacks it, how you showed it fails without the change.
 4. Fix within scope. Change only what the findings need, in the style of the surrounding code and the conventions document named in `## Checks`. Add a test for every behaviour you fix, and correct a wrong test only when the brief proves the test wrong, saying why. If a fix needs a new dependency, a structural change the plan did not describe, or anything irreversible, do not do it; return `STATUS: NEEDS_USER`.
 5. Re-run every check that failed, and the test check in any case because code changed:
 
    `KIT capture --out <evidence>/fix-<r>-<name>.txt --cwd <Directory> -- <command>`
 
-   `<name>` is the check name (`format`, `lint`, `build`, `test`, `integration`). The output ends with `EXIT_CODE=<n>`. Repeat until the checks pass, apart from `PRE_EXISTING`, `ENVIRONMENT` and waived failures.
+   `<name>` is the check name (`format`, `lint`, `build`, `test`, `integration`). The output ends with `EXIT_CODE=<n>`. Repeat until the checks pass, apart from failures that are in the baseline output or waived in `waivers.md`. Those are the only failures QA excuses; any other failure left standing makes QA fail the unit again.
 6. Look up the error log for every `AGENT_MISTAKE`:
 
    `KIT error find --keywords <a,b,c> --error-text-file <evidence file>`
@@ -61,7 +61,7 @@ Write records in Korean (prose and headings); keep commands, paths, identifiers 
    - `- 근본 원인:` why it happened.
    - `- 분류:` the classification and its one-sentence reason.
    - `- ErrorLog:` `none` (not an `AGENT_MISTAKE`), the matching entry number and why, or `new` with the proposed fields.
-   - `- 조치:` what you changed and which tests you added or corrected; or, for a finding you did not fix, why not.
+   - `- 조치:` what you changed and which tests you added or corrected, including the choice you made for a silent `SPEC_GAP`; or, for a finding you did not fix, why not.
 3. `## 실행한 검사`: one line per check you ran: name, command, exit code, evidence file.
 
 ## Result message
@@ -73,4 +73,4 @@ Your final message is exactly these four lines and nothing else, because the orc
     CAUSES: <classification per finding, e.g. "1=AGENT_MISTAKE, 2=PRE_EXISTING">
     ERRORLOG: none|new|E-012
 
-`ERRORLOG:` is `none` when no finding is an `AGENT_MISTAKE`; otherwise list the result per such finding, comma-separated (for example `new, E-012`). Return `STATUS: FIXED` only when every `AGENT_MISTAKE` is fixed and the re-run checks pass apart from `PRE_EXISTING`, `ENVIRONMENT` and waived failures. Return `STATUS: NEEDS_USER` for a `SPEC_GAP` that needs the user, a scope decision, or a failure you could not resolve; write `fix-<r>.md` in that case too, with the question in Korean in the relevant `- 조치:` line.
+`ERRORLOG:` is `none` when no finding is an `AGENT_MISTAKE`; otherwise list the result per such finding, comma-separated (for example `new, E-012`). `STATUS: FIXED` means every `AGENT_MISTAKE` and silent `SPEC_GAP` is fixed and every required check now passes, except failures that are in the baseline or waived. If any finding is `ENVIRONMENT`, or `PRE_EXISTING` but not present in the baseline, or `NOT_REPRODUCED`, and a required check still fails because of it, return `STATUS: NEEDS_USER` with the evidence file: QA does not excuse such a failure, so returning FIXED would only repeat the same QA failure until the round limit, and only the user can grant a waiver. Also return `STATUS: NEEDS_USER` for a `SPEC_GAP` where the design is wrong, a scope decision, or a failure you could not resolve; write `fix-<r>.md` in that case too, with the question in Korean in the relevant `- 조치:` line.

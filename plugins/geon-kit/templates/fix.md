@@ -4,9 +4,9 @@
 
 - 재현: (어떤 명령으로 어떻게 재현했는지와 그 결과)
 - 근본 원인: (왜 생겼는지 한두 문장)
-- 분류: AGENT_MISTAKE|SPEC_GAP|ENVIRONMENT|PRE_EXISTING — (한 문장 근거)
+- 분류: AGENT_MISTAKE|SPEC_GAP|ENVIRONMENT|PRE_EXISTING|NOT_REPRODUCED — (한 문장 근거)
 - ErrorLog: none | E-012 (해당하는 이유) | new — 제목 / 증상 / 근본 원인 / 조치 / 재발 방지 규칙 / 범위 / 키워드
-- 조치: (바꾼 파일과 내용, 더하거나 바로잡은 테스트. 고치지 않았으면 그 이유)
+- 조치: (바꾼 파일과 내용, 더하거나 바로잡은 테스트. 설계가 말하지 않은 부분을 정했으면 그 선택. 고치지 않았으면 그 이유)
 
 ## 실행한 검사
 
