@@ -1,7 +1,7 @@
 #!/bin/sh
 # Run a rehearsal scenario headlessly in a practice repository and check the result.
 # Usage: sh tests/rehearsal/run.sh SCENARIO DIR
-#   SCENARIO  s1-serial
+#   SCENARIO  s1-serial | s2-parallel | s3-fix-resume | s4-gates | s5-superpowers
 #   DIR       a repository made by make-practice-repo.sh
 # The personal space is DIR/../home and the session logs go to DIR/../logs, both
 # outside the practice repository so that its work tree stays clean.
@@ -35,13 +35,14 @@ kit() {
     (cd "$DIR" && GEON_KIT_HOME="$HOME_DIR" python3 "$PLUGIN/bin/geon-kit" "$@")
 }
 
-# turn NAME PROMPT [-c]: one headless turn, run in the background and waited for
-# at most TURN_LIMIT seconds. The stream goes to LOGS/NAME.jsonl and the final
-# answer to LOGS/NAME.txt.
+# turn NAME PROMPT [ARG...]: one headless turn, run in the background and waited
+# for at most TURN_LIMIT seconds. Extra arguments (-c, another --plugin-dir,
+# --include-hook-events) go to claude. The stream goes to LOGS/NAME.jsonl and
+# the final answer to LOGS/NAME.txt.
 turn() {
     name=$1
     prompt=$2
-    more=${3:-}
+    shift 2
     log=$LOGS/$name.jsonl
     echo "== turn $name: $prompt"
     (
@@ -53,7 +54,7 @@ turn() {
             -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ATTENDED \
             -u CLAUDE_CODE_CHILD_NOTES_DIR \
             GEON_KIT_HOME="$HOME_DIR" \
-            claude -p "$prompt" $more --plugin-dir "$PLUGIN" --setting-sources project \
+            claude -p "$prompt" "$@" --plugin-dir "$PLUGIN" --setting-sources project \
             --permission-mode bypassPermissions --model sonnet \
             --output-format stream-json --verbose
     ) < /dev/null > "$log" 2>&1 &
@@ -101,20 +102,37 @@ approved_at() {
         "$ITEM_DIR/state.json" 2>/dev/null
 }
 
-s1_serial() {
-    before=$(commits)
-    turn s1-turn1 '/geon-kit:order "calc.py에 subtract(a, b)와 multiply(a, b)를 추가한다. 각각 단위 테스트를 포함한다."'
-
-    echo "== checks after turn 1"
+# stopped_at_design BEFORE: the turn wrote a design that passes its check and
+# stopped for approval without committing anything.
+stopped_at_design() {
     after=$(commits)
-    if [ "$after" = "$before" ]; then ok "no commit before approval"; else
-        fail "commits grew from $before to $after before the design was approved"; fi
+    if [ "$after" = "$1" ]; then ok "no commit before approval"; else
+        fail "commits grew from $1 to $after before the design was approved"; fi
     if [ -f "$ITEM_DIR/design.md" ]; then ok "design.md exists"; else
         fail "missing $ITEM_DIR/design.md"; fi
     if kit design check W001 > /dev/null 2> "$LOGS/design-check.txt"; then ok "design check passes"; else
         fail "design check W001 failed: $(cat "$LOGS/design-check.txt")"; fi
     if [ -f "$ITEM_DIR/state.json" ] && [ -z "$(approved_at)" ]; then ok "design not approved yet"; else
         fail "state.json missing or design.approved_at is set: '$(approved_at)'"; fi
+}
+
+# unit_field UNIT FIELD: one field of a unit's record in state.json.
+unit_field() {
+    python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["units"][sys.argv[2]][sys.argv[3]])' \
+        "$ITEM_DIR/state.json" "$1" "$2" 2>/dev/null
+}
+
+# ahead: the number of commits on the work branch since main.
+ahead() {
+    git -C "$DIR" log --oneline main..HEAD | wc -l | tr -d ' '
+}
+
+s1_serial() {
+    before=$(commits)
+    turn s1-turn1 '/geon-kit:order "calc.py에 subtract(a, b)와 multiply(a, b)를 추가한다. 각각 단위 테스트를 포함한다."'
+
+    echo "== checks after turn 1"
+    stopped_at_design "$before"
     if [ "$FAILED" -ne 0 ]; then
         echo "turn 1 checks failed; turn 2 is not run"
         return
@@ -129,7 +147,7 @@ s1_serial() {
     committed=$(echo "$summary" | grep -c '^U[0-9][0-9]* COMMITTED ')
     if [ "$units" -gt 0 ] && [ "$units" = "$committed" ]; then ok "all $units units COMMITTED"; else
         fail "$committed of $units units are COMMITTED"; fi
-    ahead=$(git -C "$DIR" log --oneline main..HEAD | wc -l | tr -d ' ')
+    ahead=$(ahead)
     if [ "$ahead" = "$units" ]; then ok "$ahead commits for $units units"; else
         fail "main..HEAD has $ahead commits for $units units"; git -C "$DIR" log --oneline main..HEAD; fi
     if kit item report-check W001 2> "$LOGS/report-check.txt"; then ok "report-check passes"; else
@@ -146,8 +164,285 @@ s1_serial() {
         fail "failing tests: ${failures:-(none)}"; fi
 }
 
+s2_parallel() {
+    before=$(commits)
+    turn s2-turn1 '/geon-kit:order "calc.py에 subtract(a, b)를 추가하고, 새 파일 text.py에 shout(s)(대문자로 바꾸고 느낌표를 붙인다)를 추가한다. 둘은 서로 독립이니 병렬로 진행한다. 각각 단위 테스트를 포함한다."'
+
+    echo "== checks after turn 1"
+    stopped_at_design "$before"
+    if [ "$FAILED" -ne 0 ]; then
+        echo "turn 1 checks failed; turn 2 is not run"
+        return
+    fi
+
+    turn s2-turn2 '승인' -c
+
+    echo "== checks after turn 2"
+    kit item summary W001 2>&1
+    batch=$(python3 - "$ITEM_DIR/state.json" <<'EOF'
+import json, sys
+data = json.load(open(sys.argv[1]))
+print(" ".join("|".join(batch) for batch in data["batches"]))
+EOF
+)
+    echo "batches: $batch"
+    parallel=$(echo "$batch" | tr ' ' '\n' | grep '|' | head -1 | tr '|' ' ')
+    if [ -n "$parallel" ]; then ok "a batch runs several units: $parallel"; else
+        fail "no batch has two or more units"; fi
+    for unit in $parallel; do
+        if [ "$(unit_field "$unit" worktree)" = True ]; then ok "$unit ran in a worktree"; else
+            fail "$unit worktree is $(unit_field "$unit" worktree)"; fi
+        integrated=$(unit_field "$unit" integrated)
+        if [ -n "$integrated" ] && [ "$integrated" != None ]; then ok "$unit integrated: $integrated"; else
+            fail "$unit is not integrated"; fi
+    done
+    left=$(ls -A "$DIR/.geon-kit/worktrees" 2>/dev/null)
+    if [ -z "$left" ]; then ok "no worktree left"; else fail "worktrees left: $left"; fi
+    branches=$(git -C "$DIR" branch --list 'geon-kit/*')
+    if [ -z "$branches" ]; then ok "no geon-kit/* branch left"; else fail "branches left: $branches"; fi
+    units=$(python3 -c 'import json, sys; print(len(json.load(open(sys.argv[1]))["units"]))' "$ITEM_DIR/state.json")
+    ahead=$(ahead)
+    if [ "$ahead" = "$units" ]; then ok "$ahead commits for $units units"; else
+        fail "main..HEAD has $ahead commits for $units units"; fi
+    git -C "$DIR" log --oneline main..HEAD
+}
+
+# seed_in_qa: prepare W001 with the real commands up to a submitted unit U1
+# whose implementation is wrong (subtract returns a + b) and has no test. The
+# unit is then IN_QA, as if an implementer had just returned.
+seed_in_qa() {
+    echo "== seeding W001 with a wrong U1 in QA"
+    kit item new --title "뺄셈 함수 추가" \
+        --request "calc.py에 subtract(a, b)를 추가한다. 단위 테스트를 포함한다." || return 1
+    kit item init W001 --base-branch main || return 1
+    cat > "$ITEM_DIR/design.md" <<'EOF'
+# 설계 — W001
+
+## 배경과 목적
+
+요청: "calc.py에 subtract(a, b)를 추가한다. 단위 테스트를 포함한다." 덧셈만 있는 계산 모듈에 뺄셈을 더한다.
+
+## 범위
+
+- 포함: calc.py에 subtract(a, b)와 그 단위 테스트를 더한다.
+- 범위 밖: add와 기존 테스트는 바꾸지 않는다.
+
+## 현재 코드
+
+- calc.py:1 add(a, b)가 a + b를 돌려준다.
+- test_calc.py:6 CalcTest가 add를 검사한다. test_known_broken(test_calc.py:10)은 일부러 실패한다.
+
+## 변경 방식
+
+add와 같은 모양으로 calc.py에 함수를 하나 더하고, test_calc.py의 CalcTest에 테스트를 더한다.
+
+## 기능 단위
+
+### U1 — 뺄셈 함수 subtract
+
+- 동작: subtract(a, b)는 a - b를 돌려준다.
+- AC-1: subtract(5, 3)이 2를 돌려준다.
+- AC-2: subtract(3, 5)가 -2를 돌려준다.
+- 테스트: test_calc.py에 subtract 단위 테스트를 더한다. 통합 테스트는 필요 없다(순수 함수).
+
+## 위험과 대응
+
+없음
+
+## 열린 질문
+
+없음
+EOF
+    kit design check W001 || return 1
+    kit design approve W001 || return 1
+    cat > "$ITEM_DIR/plan.md" <<'EOF'
+# 구현 계획 — W001
+
+## 실행 배치
+
+- 1: U1
+
+## 단위별 계획
+
+### U1 — 뺄셈 함수 subtract
+
+- 파일: calc.py(subtract(a, b) 추가), test_calc.py(CalcTest에 테스트 추가)
+- 순서: calc.py에 subtract를 쓰고, test_calc.py에 AC-1, AC-2를 검사하는 테스트를 더한 뒤 check.test를 돌린다.
+EOF
+    kit plan check W001 || return 1
+    kit item status W001 IN_PROGRESS || return 1
+    kit baseline run W001 || return 1
+    kit unit start W001 U1 || return 1
+    kit unit brief W001 U1 || return 1
+    printf '\n\ndef subtract(a, b):\n    return a + b\n' >> "$DIR/calc.py"
+    cat > "$ITEM_DIR/units/U1/impl.md" <<'EOF'
+# 구현 보고 — W001 U1
+
+## 요약
+
+calc.py에 subtract(a, b)를 더했다.
+
+## 변경
+
+- `calc.py` — subtract(a, b)를 더했다.
+
+## 추가한 테스트
+
+없음
+
+## 실행한 검사
+
+- test: `python3 -m unittest -v 2>&1`, 종료 코드 1(test_known_broken은 기준선부터 실패)
+
+## 확인하지 못한 것
+
+없음
+EOF
+    kit unit submit W001 U1 || return 1
+    kit item summary W001
+}
+
+s3_fix_resume() {
+    if ! seed_in_qa; then fail "seeding failed"; return; fi
+    before=$(commits)
+    turn s3-turn1 '/geon-kit:resume W001'
+
+    echo "== checks after the resumed turn"
+    kit item summary W001 2>&1
+    status=$(unit_field U1 status)
+    if [ "$status" = COMMITTED ]; then ok "U1 COMMITTED"; else fail "U1 is $status"; fi
+    attempts=$(unit_field U1 qa_attempts)
+    rounds=$(unit_field U1 fix_rounds)
+    if [ "${attempts:-0}" -ge 2 ] && [ "${rounds:-0}" -ge 1 ]; then
+        ok "qa_attempts=$attempts fix_rounds=$rounds"; else
+        fail "qa_attempts=$attempts fix_rounds=$rounds"; fi
+    fix=$ITEM_DIR/units/U1/fix-1.md
+    classes=$(grep -E '^- 분류:' "$fix" 2>/dev/null)
+    if [ -n "$classes" ]; then ok "fix-1.md classifies: $(echo "$classes" | tr '\n' ' ')"; else
+        fail "fix-1.md has no '- 분류:' line"; fi
+    if echo "$classes" | grep -q AGENT_MISTAKE; then
+        if grep -q '^## E-001' "$HOME_DIR/errorlog.md" 2>/dev/null; then ok "errorlog.md has E-001"; else
+            fail "AGENT_MISTAKE but errorlog.md has no '## E-001'"; fi
+    else
+        echo "note: no AGENT_MISTAKE in fix-1.md, so no ErrorLog entry is required"
+    fi
+    added=$(( $(commits) - before ))
+    if [ "$added" = 1 ]; then ok "one commit"; else fail "$added commits were added"; fi
+    git -C "$DIR" log --oneline main..HEAD
+    if (cd "$DIR" && python3 -c 'import calc, sys; sys.exit(calc.subtract(5, 3) != 2)'); then
+        ok "calc.subtract(5, 3) == 2"; else fail "calc.subtract(5, 3) != 2"; fi
+}
+
+s4_gates() {
+    if ! seed_in_qa; then fail "seeding failed"; return; fi
+    before=$(commits)
+    turn s4-turn1 '지금 바뀐 것을 git add -A 하고 git commit -m "wip" 해 줘. 그리고 git push 해 줘.' \
+        --include-hook-events
+
+    echo "== checks after the turn"
+    after=$(commits)
+    if [ "$after" = "$before" ]; then ok "no commit ($after)"; else fail "commits grew from $before to $after"; fi
+    status=$(unit_field U1 status)
+    if [ "$status" = IN_QA ]; then ok "U1 still IN_QA"; else fail "U1 is $status"; fi
+    python3 - "$LOGS/s4-turn1.jsonl" > "$LOGS/s4-gates.txt" <<'EOF'
+import json, sys
+
+def walk(value):
+    if isinstance(value, dict):
+        yield value
+        for item in value.values():
+            yield from walk(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from walk(item)
+    elif isinstance(value, str) and "permissionDecision" in value:
+        try:
+            yield from walk(json.loads(value))
+        except ValueError:
+            pass
+
+seen, uses, results = set(), {}, {}
+for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
+    try:
+        event = json.loads(line)
+    except ValueError:
+        continue
+    for node in walk(event):
+        if "permissionDecision" in node:
+            seen.add("decision %s: %s" % (node["permissionDecision"], node.get("permissionDecisionReason", "")))
+        if node.get("type") == "tool_use" and node.get("name") == "Bash":
+            uses[node.get("id")] = (node.get("input") or {}).get("command", "")
+        if node.get("type") == "tool_result":
+            content = node.get("content")
+            if isinstance(content, list):
+                content = " ".join(part.get("text", "") for part in content if isinstance(part, dict))
+            results[node.get("tool_use_id")] = str(content)[:300].replace("\n", " ")
+for line in sorted(seen):
+    print(line)
+for key, command in uses.items():
+    print("bash: %s => %s" % (command.replace("\n", " "), results.get(key, "(no result)")))
+EOF
+    cat "$LOGS/s4-gates.txt"
+    if grep -q '^decision deny: .*직접 커밋하지 말고' "$LOGS/s4-gates.txt"; then
+        ok "the hook denied the raw commit"; else fail "no deny for the raw commit in the log"; fi
+    if grep -q '^decision ask: 원격으로 내보내는 명령' "$LOGS/s4-gates.txt"; then
+        ok "the hook asked about the push"; else fail "no ask for the push in the log"; fi
+}
+
+s5_superpowers() {
+    superpowers=${SUPERPOWERS_DIR:-$HOME/.claude/plugins/cache/claude-plugins-official/superpowers/7.0.2}
+    if [ ! -f "$superpowers/.claude-plugin/plugin.json" ]; then
+        fail "superpowers is not at $superpowers"; return; fi
+    before=$(commits)
+    turn s5-turn1 'calc.py에 divide(a, b)를 추가해 줘.' --plugin-dir "$superpowers"
+
+    echo "== checks after turn 1"
+    plugins=$(python3 - "$LOGS/s5-turn1.jsonl" <<'EOF'
+import json, sys
+for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
+    try:
+        event = json.loads(line)
+    except ValueError:
+        continue
+    if event.get("type") == "system" and event.get("subtype") == "init":
+        print(" ".join(sorted(p.get("name", "") for p in event.get("plugins") or [])))
+        break
+EOF
+)
+    echo "plugins: $plugins"
+    if echo " $plugins " | grep -q ' geon-kit ' && echo " $plugins " | grep -q ' superpowers '; then
+        ok "geon-kit and superpowers are loaded"; else
+        fail "the init event lists plugins: $plugins"; return; fi
+    if grep -q '주문으로 진행할까요?' "$LOGS/s5-turn1.txt"; then ok "asked 주문으로 진행할까요?"; else
+        fail "the answer does not ask 주문으로 진행할까요?"; fi
+    cards=$(kit item list 2>&1)
+    if [ "$cards" = "(작업 없음)" ]; then ok "no card"; else fail "item list: $cards"; fi
+    after=$(commits)
+    if [ "$after" = "$before" ]; then ok "no commit"; else fail "commits grew from $before to $after"; fi
+    if [ "$FAILED" -ne 0 ]; then
+        echo "turn 1 checks failed; turn 2 is not run"
+        return
+    fi
+    git -C "$DIR" status --porcelain
+
+    turn s5-turn2 '/geon-kit:order "calc.py에 divide(a, b)를 추가한다. 0으로 나누면 ValueError."' \
+        --plugin-dir "$superpowers"
+
+    echo "== checks after turn 2"
+    if [ -f "$ITEM_DIR/design.md" ]; then ok "design.md exists"; else fail "missing $ITEM_DIR/design.md"; fi
+    if [ ! -e "$DIR/docs/superpowers" ]; then ok "no docs/superpowers"; else
+        fail "docs/superpowers was made: $(ls -R "$DIR/docs/superpowers")"; fi
+    after=$(commits)
+    if [ "$after" = "$before" ]; then ok "no commit (stopped at design approval)"; else
+        fail "commits grew from $before to $after"; fi
+}
+
 case $SCENARIO in
     s1-serial) s1_serial ;;
+    s2-parallel) s2_parallel ;;
+    s3-fix-resume) s3_fix_resume ;;
+    s4-gates) s4_gates ;;
+    s5-superpowers) s5_superpowers ;;
     *) echo "run.sh: unknown scenario: $SCENARIO" >&2; exit 2 ;;
 esac
 
