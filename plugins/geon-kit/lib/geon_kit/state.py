@@ -148,11 +148,14 @@ def _require_clean(cwd: Path) -> None:
 
 
 def _start(args) -> int:
+    from . import design
     folder = _open(args)
     with locked(folder):
         data = load(folder)
         record = unit_record(data, args.unit)
         expect(args.unit, record, {"TODO"}, "IMPLEMENTING")
+        design.require_approved(folder, data)
+        design.require_startable(data, args.unit)
         _require_clean(args.repo)
         location = str(gitutil.toplevel(args.repo))
         apply_transition(folder, data, args.unit, "IMPLEMENTING",

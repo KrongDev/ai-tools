@@ -12,6 +12,25 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugins" / "geon-kit"
 sys.path.insert(0, str(PLUGIN / "lib"))
 
+DESIGN_HEAD = ("# 설계 — {id}\n\n## 배경과 목적\n\n요청.\n\n## 범위\n\n- 포함: 기능\n"
+               "- 범위 밖: 없음\n\n## 현재 코드\n\n없음.\n\n## 변경 방식\n\n추가.\n\n"
+               "## 기능 단위\n\n")
+
+
+def design_text(item_id, units):
+    body = "".join(f"### {u} — {u} 이름\n\n- 동작: {u} 동작\n- AC-1: {u} 기준\n"
+                   f"- 테스트: 단위\n\n" for u in units)
+    return (DESIGN_HEAD.format(id=item_id) + body
+            + "## 위험과 대응\n\n없음.\n\n## 열린 질문\n\n없음.\n")
+
+
+def plan_text(item_id, units, batches=None):
+    batches = batches or [[u] for u in units]
+    lines = "".join(f"- {i}: {', '.join(b)}\n" for i, b in enumerate(batches, 1))
+    sections = "".join(f"### {u} — {u} 이름\n\n- 파일: src/{u}.txt\n\n" for u in units)
+    return (f"# 구현 계획 — {item_id}\n\n## 실행 배치\n\n{lines}\n"
+            f"## 단위별 계획\n\n{sections}")
+
 
 class KitCase(unittest.TestCase):
     def setUp(self):
@@ -59,13 +78,18 @@ class KitCase(unittest.TestCase):
     def item_dir(self, item_id="W001"):
         return self.repo / ".geon-kit" / "items" / item_id
 
-    def ready_item(self, units=("U1",), title="작업"):
-        """Card + project space + registered units, ready for `unit start`."""
-        from geon_kit import state
+    def ready_item(self, units=("U1",), batches=None, title="작업", repo=None):
+        """Card + project space + approved design + checked plan."""
         item_id = self.cli("item", "new", "--title", title)[1].split()[-1]
-        code, _, err = self.cli("item", "init", item_id, "--base-branch", "main")
+        code, _, err = self.cli("item", "init", item_id, "--base-branch", "main", repo=repo)
         assert code == 0, err
-        state.register_units(self.item_dir(item_id), [(u, f"{u} 이름") for u in units])
+        base = f".geon-kit/items/{item_id}"
+        self.write(f"{base}/design.md", design_text(item_id, list(units)))
+        self.write(f"{base}/plan.md", plan_text(item_id, list(units), batches))
+        for args in (("design", "check", item_id), ("design", "approve", item_id),
+                     ("plan", "check", item_id)):
+            code, _, err = self.cli(*args, repo=repo)
+            assert code == 0, err
         return item_id
 
     def to_in_qa(self, item_id, unit, change=("src/a.txt", "one\n")):
