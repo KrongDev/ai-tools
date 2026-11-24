@@ -41,3 +41,22 @@ class ShellparseTest(unittest.TestCase):
         self.assertEqual(self.commits("eval 'git commit -m x'"), [None])
         self.assertEqual(self.commits("cd a && bash -c 'cd b && git commit -m x'"), ["b"])
         self.assertEqual(self.commits("sh -c 'ls'"), [])
+
+    def test_hash_inside_a_word_is_not_a_comment(self):
+        self.assertEqual(self.commits("echo a#b && git commit -m x"), [None])
+        self.assertEqual(len(shellparse.find("curl http://h/#x && git push")["pushes"]), 1)
+        self.assertEqual(self.commits("ls # git commit -m x"), [])
+        self.assertEqual(self.commits("ls # note\ngit commit -m x"), [None])
+
+    def test_heredoc_bodies_are_not_commands(self):
+        self.assertEqual(self.commits("cat > s.sh <<'EOF'\ngit commit -m x\nEOF"), [])
+        self.assertEqual(self.commits(
+            "cat > notes.md <<'EOF'\nDon't run git commit directly\nEOF"), [])
+        self.assertEqual(self.commits("cat <<-EOF\n\tgit commit\n\tEOF\ngit commit -m y"), [None])
+        self.assertEqual(self.commits('git commit -m "$(cat <<\'EOF\'\nmessage\nEOF\n)"'), [None])
+
+    def test_shell_keywords_and_sudo_are_skipped(self):
+        self.assertEqual(self.commits("if true; then git commit -m x; fi"), [None])
+        self.assertEqual(self.commits("{ git commit -m x; }"), [None])
+        self.assertEqual(self.commits("! git commit -m x"), [None])
+        self.assertEqual(len(shellparse.find("sudo git push")["pushes"]), 1)

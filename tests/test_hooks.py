@@ -25,6 +25,14 @@ class HooksTest(KitCase):
         self.assertEqual(self.pre_bash(f"git -C '{self.repo}' commit -m x",
                                        cwd=other)[1]["permissionDecision"], "deny")
 
+    def test_heredoc_text_mentioning_git_is_silent_in_gated_tree(self):
+        item = self.ready_item()
+        self.to_in_qa(item, "U1")
+        self.assertEqual(self.pre_bash(
+            "cat > notes.md <<'EOF'\nDon't run git commit directly\nEOF"), (0, None))
+        self.assertEqual(self.pre_bash("echo a#b && git commit -m x")[1]["permissionDecision"],
+                         "deny")
+
     def test_push_asks_with_branch_and_warns_on_protected(self):
         _, decision = self.pre_bash("git push origin work")
         self.assertEqual(decision["permissionDecision"], "ask")

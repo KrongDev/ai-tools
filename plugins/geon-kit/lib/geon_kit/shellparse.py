@@ -6,7 +6,8 @@ import shlex
 from typing import Optional
 
 _SEPARATORS = {"&&", "||", ";", "|", "&", "(", ")", ";;", "|&", "&;"}
-_PREFIXES = {"command", "exec", "time", "nohup"}
+_PREFIXES = {"command", "exec", "time", "nohup", "sudo", "if", "then", "elif", "else", "do",
+             "while", "until", "!", "{"}
 _SHELLS = {"sh", "bash", "zsh"}
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _PUSH_GH = (["gh", "pr", "create"], ["gh", "pr", "merge"], ["gh", "release", "create"])
@@ -20,10 +21,19 @@ def find(command: str) -> dict:
     return found
 
 
+_HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^']*)'|\"([^\"]*)\"|\\?([A-Za-z0-9_]+))")
+
+
 def _mark_newlines(text: str) -> str:
-    """Turn newlines outside quotes into `;` so they end a command."""
-    out, quote, escaped = [], "", False
-    for ch in text:
+    """Prepare a command line for splitting.
+
+    Newlines outside quotes become `;`, `#` comments (a `#` that starts a word) and
+    heredoc bodies are dropped.
+    """
+    out, quote, escaped, pending = [], "", False, []
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
         if escaped:
             escaped = False
         elif ch == "\\" and quote != "'":
@@ -33,15 +43,42 @@ def _mark_newlines(text: str) -> str:
                 quote = ""
         elif ch in "'\"":
             quote = ch
+        elif ch == "#" and (not out or out[-1] in " \t\r;&|()\n"):
+            while i < n and text[i] != "\n":
+                i += 1
+            continue
+        elif text.startswith("<<", i) and not text.startswith("<<<", i):
+            match = _HEREDOC.match(text, i)
+            if match:
+                word = match.group(2) or match.group(3) or match.group(4)
+                pending.append((word, bool(match.group(1))))
+                out.append(match.group(0))
+                i = match.end()
+                continue
         elif ch == "\n":
             ch = " ; "
+            if pending:
+                i += 1
+                while pending and i <= n:
+                    word, strip = pending.pop(0)
+                    while i < n:
+                        end = text.find("\n", i)
+                        end = n if end < 0 else end
+                        line = text[i:end]
+                        i = min(end + 1, n)
+                        if (line.lstrip("\t") if strip else line) == word:
+                            break
+                out.append(ch)
+                continue
         out.append(ch)
+        i += 1
     return "".join(out)
 
 
 def _split(command: str) -> Optional[list]:
     try:
-        lex = shlex.shlex(_mark_newlines(command), posix=True, punctuation_chars=True)
+        lex = shlex.shlex(command, posix=True, punctuation_chars=True)
+        lex.commenters = ""
         lex.whitespace_split = True
         tokens = list(lex)
     except ValueError:
@@ -60,11 +97,12 @@ def _split(command: str) -> Optional[list]:
 
 
 def _scan(command: str, cd: Optional[str], found: dict, depth: int) -> None:
+    command = _mark_newlines(command)
     commands = _split(command)
     if commands is None:
-        if re.search(r"\bgit\b.*\bcommit\b", command):
+        if re.search(r"\bgit\b[^;]*\bcommit\b", command):
             found["commits"].append(cd)
-        if re.search(r"\bgit\b.*\bpush\b", command):
+        if re.search(r"\bgit\b[^;]*\bpush\b", command):
             found["pushes"].append(["git", "push"])
         return
     for argv in commands:
