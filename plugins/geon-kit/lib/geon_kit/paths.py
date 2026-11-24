@@ -26,13 +26,13 @@ def today() -> str:
 
 def repo_main_root(cwd: Path) -> Path:
     try:
-        done = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        done = subprocess.run(["git", "rev-parse", "--git-common-dir"],
                               cwd=str(cwd), capture_output=True, text=True, encoding="utf-8")
     except (OSError, NotADirectoryError) as exc:
         raise GeonKitError("cannot run git: %s" % exc)
     if done.returncode != 0:
         raise GeonKitError("not inside a git repository: %s" % cwd)
-    return Path(done.stdout.strip()).resolve().parent
+    return (Path(cwd) / done.stdout.strip()).resolve().parent
 
 
 def project_space(cwd: Path, create: bool = False) -> Path:
