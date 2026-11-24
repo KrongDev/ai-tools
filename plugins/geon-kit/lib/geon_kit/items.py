@@ -2,10 +2,9 @@ from __future__ import annotations
 
 import argparse
 import re
-import time
 from pathlib import Path
 
-from . import GeonKitError, mdfront, paths
+from . import GeonKitError, locking, mdfront, paths
 
 KEYS = ["id", "title", "status", "source", "project", "branch", "created", "updated"]
 STATUSES = ["TODO", "ORDERED", "IN_PROGRESS", "BLOCKED", "DONE", "DROPPED"]
@@ -19,35 +18,10 @@ TRANSITIONS = {
     "DROPPED": {"TODO"},
 }
 _ID = re.compile(r"^W(\d{3,})$")
-LOCK_WAIT = 10.0
 
 
 def _dir(home: Path) -> Path:
     return Path(home) / "items"
-
-
-class _Lock:
-    """Mutual exclusion by creating a folder; waits up to LOCK_WAIT seconds."""
-
-    def __init__(self, home: Path):
-        self.path = Path(home) / ".lock"
-
-    def __enter__(self):
-        deadline = time.monotonic() + LOCK_WAIT
-        while True:
-            try:
-                self.path.mkdir(parents=True)
-                return self
-            except FileExistsError:
-                if time.monotonic() >= deadline:
-                    raise GeonKitError("could not acquire lock: %s" % self.path)
-                time.sleep(0.01)
-
-    def __exit__(self, *exc):
-        try:
-            self.path.rmdir()
-        except OSError:
-            pass
 
 
 def ALL(home: Path) -> list[dict]:
@@ -61,7 +35,7 @@ def ALL(home: Path) -> list[dict]:
 
 
 def new(home: Path, title: str, request: str = "", source: str = "manual") -> str:
-    with _Lock(home):
+    with locking.locked(Path(home) / ".lock"):
         numbers = [int(m["id"][1:]) for m in ALL(home) if _ID.match(m.get("id", ""))]
         item_id = "W%03d" % (max(numbers, default=0) + 1)
         stamp = paths.now()
@@ -92,7 +66,7 @@ def set_fields(home: Path, item_id: str, **fields: str) -> None:
 
 
 def change_status(home: Path, item_id: str, status: str) -> None:
-    with _Lock(home):
+    with locking.locked(Path(home) / ".lock"):
         meta, _ = load(home, item_id)
         current = meta.get("status", "")
         if status not in TRANSITIONS.get(current, set()):
