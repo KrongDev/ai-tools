@@ -55,3 +55,38 @@ class KitCase(unittest.TestCase):
         finally:
             sys.stdin = old_stdin
         return code, out.getvalue(), err.getvalue()
+
+    def item_dir(self, item_id="W001"):
+        return self.repo / ".geon-kit" / "items" / item_id
+
+    def ready_item(self, units=("U1",), title="작업"):
+        """Card + project space + registered units, ready for `unit start`."""
+        from geon_kit import state
+        item_id = self.cli("item", "new", "--title", title)[1].split()[-1]
+        code, _, err = self.cli("item", "init", item_id, "--base-branch", "main")
+        assert code == 0, err
+        state.register_units(self.item_dir(item_id), [(u, f"{u} 이름") for u in units])
+        return item_id
+
+    def to_in_qa(self, item_id, unit, change=("src/a.txt", "one\n")):
+        code, _, err = self.cli("unit", "start", item_id, unit)
+        assert code == 0, err
+        self.write(*change)
+        self.write(f".geon-kit/items/{item_id}/units/{unit}/impl.md", "# 구현 보고\n")
+        code, _, err = self.cli("unit", "submit", item_id, unit)
+        assert code == 0, err
+
+    def verdict(self, item_id, unit, result):
+        from geon_kit import state
+        attempt = state.load(self.item_dir(item_id))["units"][unit]["qa_attempts"] + 1
+        qa = self.item_dir(item_id) / "units" / unit / "qa.md"
+        qa.parent.mkdir(parents=True, exist_ok=True)
+        with qa.open("a", encoding="utf-8") as handle:
+            handle.write(f"## Attempt {attempt} — 2026-11-24 — {result}\n")
+        fp = self.cli("unit", "fingerprint", item_id, unit)[1].split()[-1]
+        return self.cli("unit", "verdict", item_id, unit, result, "--fingerprint", fp)
+
+    def pass_unit(self, item_id, unit, change=("src/a.txt", "one\n")):
+        self.to_in_qa(item_id, unit, change)
+        code, _, err = self.verdict(item_id, unit, "PASS")
+        assert code == 0, err

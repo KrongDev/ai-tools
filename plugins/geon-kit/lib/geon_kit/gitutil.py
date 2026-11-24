@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+import os
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 from . import GeonKitError
 
 
-def git(args: list[str], cwd: Path, check: bool = True) -> str:
+def git(args: list[str], cwd: Path, check: bool = True, env: dict | None = None) -> str:
     try:
         done = subprocess.run(["git", *args], cwd=str(cwd), capture_output=True,
-                              text=True, encoding="utf-8")
+                              text=True, encoding="utf-8", env=env)
     except (OSError, NotADirectoryError) as exc:
         raise GeonKitError("cannot run git: %s" % exc)
     if check and done.returncode != 0:
@@ -33,3 +36,15 @@ def head_sha(cwd: Path) -> str:
 def is_clean(cwd: Path) -> bool:
     """Ignored files do not count; untracked files do."""
     return git(["status", "--porcelain"], cwd) == ""
+
+
+def fingerprint(cwd: Path) -> str:
+    """Tree hash of the whole working tree, untracked files included, ignored files excluded."""
+    scratch = tempfile.mkdtemp(prefix="geon-kit-index-")
+    try:
+        env = dict(os.environ, GIT_INDEX_FILE=os.path.join(scratch, "index"))
+        git(["read-tree", "HEAD"], cwd, env=env)
+        git(["add", "-A"], cwd, env=env)
+        return git(["write-tree"], cwd, env=env)
+    finally:
+        shutil.rmtree(scratch, True)

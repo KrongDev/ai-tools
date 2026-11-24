@@ -1,0 +1,286 @@
+from __future__ import annotations
+
+import json
+import os
+from contextlib import contextmanager
+from pathlib import Path
+
+from . import GeonKitError, gitutil, items, locking, paths
+
+IN_FLIGHT = {"IMPLEMENTING", "IN_QA", "FIXING", "PASSED"}
+MAX_FIX_ROUNDS = 3
+TRANSITIONS = {
+    "TODO": {"IMPLEMENTING"},
+    "IMPLEMENTING": {"IN_QA", "BLOCKED"},
+    "IN_QA": {"PASSED", "FIXING", "BLOCKED"},
+    "FIXING": {"IN_QA", "BLOCKED"},
+    "PASSED": {"COMMITTED", "IN_QA", "BLOCKED"},
+    "COMMITTED": set(),
+    "BLOCKED": {"IMPLEMENTING", "IN_QA", "FIXING", "TODO"},
+}
+UNBLOCK_TARGETS = ["IMPLEMENTING", "IN_QA", "FIXING"]
+_UNIT = {"title": "", "status": "TODO", "extra": False, "location": None, "worktree": False,
+         "branch": None, "start_sha": None, "submitted_fp": None, "qa_fp": None,
+         "qa_attempts": 0, "fix_rounds": 0, "commit": None, "integrated": None,
+         "parked": None, "block_reason": None}
+
+
+def load(item_dir: Path) -> dict:
+    return json.loads((Path(item_dir) / "state.json").read_text(encoding="utf-8"))
+
+
+def save(item_dir: Path, data: dict) -> None:
+    path = Path(item_dir) / "state.json"
+    tmp = path.with_name("state.json.tmp.%d" % os.getpid())
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(str(tmp), str(path))
+
+
+@contextmanager
+def locked(item_dir: Path):
+    with locking.locked(Path(item_dir) / ".lock"):
+        yield
+
+
+def find_item_dir(cwd: Path, item_id: str) -> Path:
+    folder = paths.item_dir(cwd, item_id)
+    if not (folder / "state.json").is_file():
+        raise GeonKitError("%s is not initialized in this repository" % item_id)
+    return folder
+
+
+def _append_ledger(item_dir: Path, line: str) -> None:
+    with (Path(item_dir) / "ledger.md").open("a", encoding="utf-8") as handle:
+        handle.write(line + "\n")
+
+
+def register_units(item_dir: Path, units: list[tuple[str, str]]) -> None:
+    with locked(item_dir):
+        data = load(item_dir)
+        for unit_id, title in units:
+            record = data["units"].setdefault(unit_id, dict(_UNIT))
+            record["title"] = title
+        save(item_dir, data)
+
+
+def unit_record(data: dict, unit_id: str) -> dict:
+    if unit_id not in data["units"]:
+        raise GeonKitError("unknown unit: %s" % unit_id)
+    return data["units"][unit_id]
+
+
+def expect(unit_id: str, record: dict, allowed: set, to: str) -> None:
+    """Refuse unless the unit is in one of `allowed` and the table allows the move."""
+    current = record["status"]
+    if current not in allowed or to not in TRANSITIONS.get(current, set()):
+        raise GeonKitError("illegal transition for %s: %s -> %s" % (unit_id, current, to))
+
+
+def apply_transition(item_dir: Path, data: dict, unit_id: str, to: str,
+                     note: str = "", **fields) -> dict:
+    """Caller must hold the lock. Validates, mutates and saves; nothing changes on refusal."""
+    record = unit_record(data, unit_id)
+    current = record["status"]
+    if to not in TRANSITIONS.get(current, set()):
+        raise GeonKitError("illegal transition for %s: %s -> %s" % (unit_id, current, to))
+    record.update(fields)
+    record["status"] = to
+    save(item_dir, data)
+    line = "- %s %s %s -> %s" % (paths.now(), unit_id, current, to)
+    _append_ledger(item_dir, line + (": " + note if note else ""))
+    return record
+
+
+def transition(item_dir: Path, unit_id: str, to: str, note: str = "", **fields) -> dict:
+    with locked(item_dir):
+        return apply_transition(item_dir, load(item_dir), unit_id, to, note, **fields)
+
+
+# ---- commands ----
+
+def _init(args) -> int:
+    home = paths.home(args.home)
+    meta, _ = items.load(home, args.id)
+    main_root = paths.repo_main_root(args.repo)
+    if (paths.item_dir(args.repo, args.id) / "state.json").is_file():
+        raise GeonKitError("%s is already initialized" % args.id)
+    if not gitutil.is_clean(args.repo):
+        raise GeonKitError("working tree has uncommitted changes", 3)
+    branch = gitutil.current_branch(args.repo)
+    if branch in ("main", "master", args.base_branch):
+        raise GeonKitError("on protected branch: %s" % branch, 3)
+    for other in items.ALL(home):
+        if (other.get("id") != args.id and other.get("branch") == branch
+                and other.get("project") == str(main_root)
+                and other.get("status") not in items.HIDDEN):
+            raise GeonKitError("branch %s belongs to %s" % (branch, other["id"]), 3)
+    paths.project_space(args.repo, create=True)
+    folder = paths.item_dir(args.repo, args.id)
+    with locked(folder):
+        if (folder / "state.json").is_file():
+            raise GeonKitError("%s is already initialized" % args.id)
+        data = {"id": args.id, "branch": branch, "base_branch": args.base_branch,
+                "base_sha": gitutil.head_sha(args.repo),
+                "design": {"approved_at": None, "sha256": None},
+                "batches": [], "units": {}, "baseline": None, "waivers": [], "guards_added": 0}
+        (folder / "units").mkdir(exist_ok=True)
+        (folder / "ledger.md").write_text("# 진행 기록 — %s\n\n" % args.id, encoding="utf-8")
+        save(folder, data)
+    items.set_fields(home, args.id, project=str(main_root), branch=branch)
+    print("item: %s\nbranch: %s\ndir: %s" % (args.id, branch, folder))
+    return 0
+
+
+def _open(args):
+    folder = find_item_dir(args.repo, args.id)
+    return folder
+
+
+def _located(record: dict, unit_id: str) -> Path:
+    if not record["location"]:
+        raise GeonKitError("%s has not started" % unit_id)
+    return Path(record["location"])
+
+
+def _require_clean(cwd: Path) -> None:
+    if not gitutil.is_clean(cwd):
+        raise GeonKitError("working tree has uncommitted changes", 3)
+
+
+def _start(args) -> int:
+    folder = _open(args)
+    with locked(folder):
+        data = load(folder)
+        record = unit_record(data, args.unit)
+        expect(args.unit, record, {"TODO"}, "IMPLEMENTING")
+        _require_clean(args.repo)
+        location = str(gitutil.toplevel(args.repo))
+        apply_transition(folder, data, args.unit, "IMPLEMENTING",
+                         location=location, start_sha=gitutil.head_sha(args.repo))
+    print("location: %s" % location)
+    return 0
+
+
+def _fingerprint(args) -> int:
+    data = load(_open(args))
+    print("fingerprint: %s" % gitutil.fingerprint(_located(unit_record(data, args.unit), args.unit)))
+    return 0
+
+
+def _submit(args) -> int:
+    folder = _open(args)
+    with locked(folder):
+        data = load(folder)
+        record = unit_record(data, args.unit)
+        expect(args.unit, record, {"IMPLEMENTING", "PASSED"}, "IN_QA")
+        where = _located(record, args.unit)
+        if not (folder / "units" / args.unit / "impl.md").is_file():
+            raise GeonKitError("missing impl.md")
+        apply_transition(folder, data, args.unit, "IN_QA",
+                         submitted_fp=gitutil.fingerprint(where))
+    return 0
+
+
+def _verdict(args) -> int:
+    folder = _open(args)
+    with locked(folder):
+        data = load(folder)
+        record = unit_record(data, args.unit)
+        passing = args.result == "PASS"
+        expect(args.unit, record, {"IN_QA"}, "PASSED" if passing else "FIXING")
+        where = _located(record, args.unit)
+        attempt = record["qa_attempts"] + 1
+        qa = folder / "units" / args.unit / "qa.md"
+        prefix = "## Attempt %d " % attempt
+        lines = qa.read_text(encoding="utf-8").splitlines() if qa.is_file() else []
+        if not any(line.startswith(prefix) for line in lines):
+            raise GeonKitError('qa.md has no "## Attempt N" section')
+        if passing:
+            if not args.fingerprint:
+                raise GeonKitError("--fingerprint is required for PASS", 2)
+            current = gitutil.fingerprint(where)
+            if args.fingerprint != current:
+                raise GeonKitError("content changed since QA")
+            if current != record["submitted_fp"]:
+                raise GeonKitError("work tree changed after submit")
+            apply_transition(folder, data, args.unit, "PASSED",
+                             qa_attempts=attempt, qa_fp=current)
+            print("status: PASSED")
+            return 0
+        if record["fix_rounds"] >= MAX_FIX_ROUNDS:
+            apply_transition(folder, data, args.unit, "BLOCKED",
+                             note="%d fix rounds exhausted" % MAX_FIX_ROUNDS,
+                             qa_attempts=attempt,
+                             block_reason="%d fix rounds exhausted" % MAX_FIX_ROUNDS)
+            print("status: BLOCKED")
+            return 3
+        apply_transition(folder, data, args.unit, "FIXING", qa_attempts=attempt)
+        print("status: FIXING\nfix_round: %d" % (record["fix_rounds"] + 1))
+    return 0
+
+
+def _fixed(args) -> int:
+    folder = _open(args)
+    with locked(folder):
+        data = load(folder)
+        record = unit_record(data, args.unit)
+        expect(args.unit, record, {"FIXING"}, "IN_QA")
+        where = _located(record, args.unit)
+        number = record["fix_rounds"] + 1
+        name = "fix-%d.md" % number
+        if not (folder / "units" / args.unit / name).is_file():
+            raise GeonKitError("missing %s" % name)
+        apply_transition(folder, data, args.unit, "IN_QA", fix_rounds=number,
+                         submitted_fp=gitutil.fingerprint(where))
+    return 0
+
+
+def _block(args) -> int:
+    folder = _open(args)
+    with locked(folder):
+        data = load(folder)
+        expect(args.unit, unit_record(data, args.unit), IN_FLIGHT, "BLOCKED")
+        apply_transition(folder, data, args.unit, "BLOCKED", note=args.reason,
+                         block_reason=args.reason)
+    return 0
+
+
+def _unblock(args) -> int:
+    folder = _open(args)
+    with locked(folder):
+        data = load(folder)
+        record = unit_record(data, args.unit)
+        expect(args.unit, record, {"BLOCKED"}, args.to)
+        fields = {"block_reason": None}
+        if args.reset_rounds:
+            fields["fix_rounds"] = 0
+        apply_transition(folder, data, args.unit, args.to, **fields)
+    return 0
+
+
+def register(subparsers) -> None:
+    group = subparsers.add_parser("unit", help="unit state").add_subparsers(
+        dest="cmd", metavar="COMMAND", required=True)
+    for name, func in (("start", _start), ("fingerprint", _fingerprint),
+                       ("submit", _submit), ("fixed", _fixed)):
+        p = group.add_parser(name)
+        p.add_argument("id")
+        p.add_argument("unit")
+        p.set_defaults(func=func)
+    p = group.add_parser("verdict")
+    p.add_argument("id")
+    p.add_argument("unit")
+    p.add_argument("result", choices=["PASS", "FAIL"])
+    p.add_argument("--fingerprint")
+    p.set_defaults(func=_verdict)
+    p = group.add_parser("block")
+    p.add_argument("id")
+    p.add_argument("unit")
+    p.add_argument("--reason", required=True)
+    p.set_defaults(func=_block)
+    p = group.add_parser("unblock")
+    p.add_argument("id")
+    p.add_argument("unit")
+    p.add_argument("--to", required=True, choices=UNBLOCK_TARGETS)
+    p.add_argument("--reset-rounds", action="store_true")
+    p.set_defaults(func=_unblock)

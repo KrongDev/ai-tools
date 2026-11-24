@@ -102,6 +102,11 @@ def _list(args) -> int:
     return 0
 
 
+def _init(args) -> int:
+    from . import state
+    return state._init(args)
+
+
 def _show(args) -> int:
     path = _card(paths.home(args.home), args.id)
     print(path.read_text(encoding="utf-8"), end="")
@@ -125,6 +130,10 @@ def register(subparsers) -> None:
     p.add_argument("--status", choices=STATUSES)
     p.add_argument("--all", action="store_true")
     p.set_defaults(func=_list)
+    p = group.add_parser("init")
+    p.add_argument("id")
+    p.add_argument("--base-branch", required=True)
+    p.set_defaults(func=_init)
     p = group.add_parser("show")
     p.add_argument("id")
     p.set_defaults(func=_show)
