@@ -150,3 +150,23 @@ class DesignTest(KitCase):
         want = hashlib.sha256(text.encode("utf-8")).hexdigest()
         self.assertEqual(out.strip(), "approved: " + want[:12])
         self.assertEqual(state.load(self.item_dir())["design"]["sha256"], want)
+
+    def test_start_refuses_unit_added_after_plan_check(self):
+        item = self.ready_item(["U1", "U2"])
+        self.write(".geon-kit/items/W001/design.md", design_text(item, ["U1", "U2", "U3"]))
+        self.assertEqual(self.cli("design", "check", item)[0], 0)
+        self.assertEqual(self.cli("design", "approve", item)[0], 0)
+        code, _, err = self.cli("unit", "start", item, "U3")
+        self.assertEqual(code, 1)
+        self.assertIn("plan is not checked", err)
+
+    def test_deeper_headings_stay_inside_unit_section(self):
+        item = self.initialized()
+        text = design_text(item, ["U1", "U2"]).replace(
+            "- AC-1: U1 기준\n", "#### 세부\n\n- AC-1: U1 기준\n")
+        section = design.unit_section(text, "U1")
+        self.assertIn("- AC-1: U1 기준", section)
+        self.assertIn("- 테스트: 단위", section)
+        self.assertNotIn("U2 기준", section)
+        self.write(".geon-kit/items/W001/design.md", text)
+        self.assertEqual(self.cli("design", "check", item)[0], 0)

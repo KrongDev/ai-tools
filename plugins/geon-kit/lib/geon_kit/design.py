@@ -10,6 +10,7 @@ REQUIRED = ["배경과 목적", "범위", "현재 코드", "변경 방식", "기
             "열린 질문"]
 UNITS_SECTION = "기능 단위"
 _UNIT_HEAD = re.compile(r"^###\s+(U(\d+))\s*(?:—|-)\s*(.*?)\s*$")
+_BOUNDARY = re.compile(r"^#{2,3}\s")
 _AC = re.compile(r"^-\s*AC-\d+\s*:")
 _TEST = re.compile(r"^-\s*테스트\s*:")
 _BATCH = re.compile(r"^-\s*(\d+)\s*:\s*(.*?)\s*$")
@@ -34,7 +35,7 @@ def unit_section(text: str, unit_id: str) -> str:
     inside = False
     for line in text.splitlines():
         if inside:
-            if line.startswith("##"):
+            if _BOUNDARY.match(line):
                 break
             out.append(line)
         else:
@@ -143,7 +144,9 @@ def require_startable(data: dict, unit_id: str) -> None:
             own = number
             break
     else:
-        return
+        if data["units"][unit_id].get("extra"):
+            return
+        raise GeonKitError("plan is not checked")
     for number, batch in enumerate(data["batches"][:own - 1], 1):
         for other in batch:
             record = data["units"].get(other)
