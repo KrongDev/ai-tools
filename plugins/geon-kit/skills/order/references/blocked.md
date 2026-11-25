@@ -49,17 +49,23 @@ QA returned `VERDICT: BLOCKED` (no runnable check, or a required check cannot ru
 
 ## Check runs leave files that git does not ignore
 
-You come here from either of two entries: QA returned `VERDICT: BLOCKED` with `REASON: check runs leave untracked files: <list>` (it wrote no Attempt section), or `KIT unit verdict … PASS` exited 1 with `content changed since QA` or `work tree changed after submit` and `git status --porcelain` in the unit's directory lists files that the checks wrote (`__pycache__/`, caches, build output) besides the unit's own changes. Either way you blocked the unit with that reason (`references/execute.md` step 5). Ignore rules are the user's decision, not a fix inside the unit: an ignore-file edit would be committed with the unit, and files left as they are would be committed with it too, because `unit commit` stages every file in the tree. Show the files and offer, the first one first:
+You come here from one of three entries, with the unit already blocked (`references/execute.md` steps 5 and 7):
 
-- `.git/info/exclude`: patterns there ignore the files in this clone and in every worktree of it, with no commit. It is the file `info/exclude` in the folder `git rev-parse --git-common-dir` prints (in the main work tree, `.git/info/exclude`). When the user agrees, append the patterns there yourself; this is the one ignore file you edit, and only on the user's yes. It is the only way for a worktree unit (its worktree was branched before any new commit) and for an extra unit (it has no `impl.md` to submit again).
+- QA returned `VERDICT: BLOCKED` with `REASON: check runs leave untracked files: <list>` (it wrote no Attempt section);
+- `KIT unit verdict … PASS` exited 1 with `content changed since QA` or `work tree changed after submit`, and `git status --porcelain` in the unit's directory lists files that the checks wrote (`__pycache__/`, caches, build output) besides the unit's own changes;
+- the fixer returned `STATUS: NEEDS_USER` because a finding is such check output. It classifies that finding `ENVIRONMENT`, but a waiver would leave the files in the tree, so this section covers it, not "A required check cannot run, or a failure is environmental or pre-existing".
+
+Ignore rules are the user's decision, not a fix inside the unit: an ignore-file edit would be committed with the unit, and files left as they are would be committed with it too, because `unit commit` stages every file in the tree. Show the files and offer, the first one first:
+
+- `.git/info/exclude`: patterns there ignore the files in this clone and in every worktree of it, with no commit. It is the file `info/exclude` in the folder `git rev-parse --git-common-dir` prints (in the main work tree, `.git/info/exclude`). When the user agrees, append the patterns there yourself; this is the one ignore file you edit, and only on the user's yes. It is the only way for a worktree unit (its worktree was branched before any new commit).
 - A rule in a tracked file such as `.gitignore`, for a planned unit in the main work tree: only the user can make that commit, from their own terminal, because while the unit's changes are in the tree the commit gate refuses every commit you would run there. Write their commit (`git log -1 --format='%h %s'`) into `ledger.md`, so that a later resume can account for it.
 
-Do not delete the files. When the user says it is done, run `git status --porcelain` in the unit's directory: only the unit's own changes may remain. Then:
+Do not delete the files. When the user says it is done, run `git status --porcelain` in the unit's directory: only the unit's own changes may remain. Then record the unit's content again before QA instead of resuming with `--to IN_QA`, because `unit verdict … PASS` compares QA's fingerprint with the one recorded at `unit submit` or `unit fixed`, which still counted the files git now ignores (the implementer and the fixer run every check before those commands), and would refuse with `work tree changed after submit`:
 
-- nothing was committed (only `.git/info/exclude` changed): the unit's content is what was submitted. `KIT unit unblock <ID> <U> --to IN_QA`, then QA with the attempt number from `resume-info`. A `## Attempt` section that QA wrote before for that number is stale: dispatch QA anyway; it appends a new section, and `unit verdict` reads the newest one;
-- the user committed an ignore rule: the content differs from what was submitted, so submit it again: `KIT unit unblock <ID> <U> --to IMPLEMENTING`, `KIT unit submit <ID> <U>` (it records the new fingerprint; `impl.md` exists), and QA with the attempt number from `resume-info`.
+- A planned unit: `KIT unit unblock <ID> <U> --to IMPLEMENTING`, then `KIT unit submit <ID> <U>` (it takes the unit from `IMPLEMENTING`, and its `impl.md` is still there, so no implementer runs), then QA (`references/execute.md` step 5) with the attempt number from `resume-info`.
+- An extra unit (it has no `impl.md`, so `unit submit` refuses it): `KIT unit unblock <ID> <U> --to FIXING`, then `KIT resume-info <ID>`, whose `next: <U> fix (round r)` gives the round `<r>` (after the fixer's `NEEDS_USER` it is that same round, and the fixer rewrites its `fix-<r>.md`). Write a note `<unit dir>/recheck-<r>.md` in Korean with the finding: the user excluded the leftover check output (the files), so git now ignores it; re-run the checks and record the result. Dispatch the fixer (`references/execute.md` step 7) with `Round: <r>` and `QA: <the note>`, then step 8 (`KIT unit fixed <ID> <U>`, which records the fingerprint) and QA with the attempt number from `resume-info`.
 
-The brief is not stale.
+After a refused PASS, `qa.md` already has a `## Attempt` section with that attempt number: it is stale. Dispatch QA anyway; it appends a new section, and `unit verdict` reads the newest one. The brief is not stale.
 
 ## The design is wrong
 
