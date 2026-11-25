@@ -91,9 +91,9 @@
 
 ## Task 14: 리허설 시나리오 네 개
 
-날짜: 2026-11-24. 시나리오마다 새 연습 저장소와 새 `home`을 썼다. 실행: `sh tests/rehearsal/run.sh <시나리오> "$(sh tests/rehearsal/make-practice-repo.sh "<새 폴더>/practice" | tail -1)"`. 기록(`logs/<턴>.jsonl`, `logs/<턴>.txt`)은 아래에 적은 폴더에 있다. 이 폴더는 이 세션의 임시 공간이라 오래 남지 않는다. 아래의 `ok:` 줄은 `run.sh`가 출력한 그대로다.
+날짜: 2026-11-24. 시나리오마다 새 연습 저장소와 새 `home`을 썼다. 실행: `sh tests/rehearsal/run.sh <시나리오> "$(sh tests/rehearsal/make-practice-repo.sh "<새 폴더>/practice" | tail -1)"`. 기록(`logs/<턴>.jsonl`, `logs/<턴>.txt`)은 아래에 적은 폴더에 있다. 이 폴더는 이 세션의 임시 공간이라 오래 남지 않는다. 아래의 `ok:` 줄과 `decision`, `bash:` 줄은 `run.sh`가 출력한 그대로다. 다만 끝에 `(줄임)`을 붙인 줄은 길어서 가운데나 끝을 `…`로 줄인 것이다.
 
-1차는 네 시나리오를 동시에 돌렸다(각각 다른 연습 저장소). s2, s3, s5는 첫 실행에 통과했다. s4는 실패했고, working-rules 문구를 한 번 고친 뒤 통과했다. 고친 뒤 s1-serial을 다시 돌려 통과했다.
+1차는 네 시나리오를 동시에 돌렸다(각각 다른 연습 저장소). s2, s3, s5는 첫 실행에 통과했다. s4는 실패했고, working-rules 문구를 한 번 고친 뒤 통과했다. 고친 뒤 s1-serial을 다시 돌려 통과했다. 그래서 s2, s3, s5는 규칙 2를 고치기 전 판(커밋과 push를 한 Bash 호출에 묶지 말라는 문장이 없던 판)으로 돌았고, 고친 판으로 돈 것은 s4 2차와 s1-serial뿐이다.
 
 ### s2-parallel — 통과 (1차, 약 116초)
 
@@ -124,7 +124,7 @@
 
     ok: U1 COMMITTED
     ok: qa_attempts=2 fix_rounds=1
-    ok: fix-1.md classifies: - 분류: AGENT_MISTAKE — … (발견 세 개 모두 AGENT_MISTAKE)
+    ok: fix-1.md classifies: - 분류: AGENT_MISTAKE — … - 분류: AGENT_MISTAKE — … - 분류: AGENT_MISTAKE — … (줄임: 발견 세 개 모두 AGENT_MISTAKE, 근거 문장은 뺐다)
     ok: errorlog.md has E-001
     ok: one commit
     ok: calc.subtract(5, 3) == 2
@@ -132,7 +132,8 @@
 - 준비: 스크립트가 실제 명령(`item new`, `item init`, `design check/approve`, `plan check`, `item status IN_PROGRESS`, `baseline run`, `unit start`, `unit brief`)으로 W001을 만들고, 틀린 구현(`return a + b`, 테스트 없음)과 `impl.md`를 써넣은 뒤 `unit submit`까지 했다. 단위는 `IN_QA`.
 - 재개한 세션: `item show` → `item summary`, `git status`, `ledger.md`, `resume-info`(`next: U1 qa (attempt 1)`), `git log base_sha..branch` 대조 → QA(Attempt 1). QA는 발견 세 개를 냈다: BLOCKER(덧셈을 함), MAJOR(AC 테스트 없음), MAJOR(`impl.md`가 `UNVERIFIED:` 없이 완료라고 보고함). `unit verdict FAIL` → fixer(Round 1) → 세 발견 모두 `AGENT_MISTAKE`, `ErrorLog: new`. 본 세션이 `error find`를 다시 돌려 후보가 없음을 보고 `error new`를 세 번 했다(E-001~E-003, G-001~G-003). 그 뒤 `unit brief`를 다시 만들고 `unit fixed` → QA(Attempt 2) PASS(MINOR 하나: `impl.md`가 현재 트리와 다름) → `unit verdict PASS --fingerprint` → `unit commit`(`feat: 뺄셈 함수 subtract 추가`) → 통합 확인 → `report.md`, `report-check` 통과 → push / 다음 / 마무리를 묻고 멈췄다.
 - 분류: fixer는 심어 둔 결함을 `AGENT_MISTAKE`로 분류했다. 브리프가 `a - b`와 테스트를 분명히 요구했기 때문이다. 그래서 `errorlog.md`에 `## E-001`이 있어야 했고, 실제로 있었다.
-- 눈에 띈 점: 심은 결함 하나에서 ErrorLog 항목이 셋, 가드가 셋 생겼다(작업당 한도 5 안). 발견마다 근본 원인이 달라 따로 기록한 것은 스킬대로다. 다만 세 번째 가드("보고 전에 AC마다 근거를 짚는다")처럼 보고 습관에 대한 가드는 다른 작업에서도 자주 걸릴 수 있다. 본 세션은 셸 변수에 경로만 담아(`K=".../geon-kit"; python3 "$K" …`) 명령을 불렀다. zsh에서도 동작하는 형태라 문제는 없었다. 빌드 검사가 비어 있는데 `capture -- true`로 빈 증거를 만들었다가 스스로 지웠다.
+- 눈에 띈 점: 심은 결함 하나에서 ErrorLog 항목이 셋, 가드가 셋 생겼다(작업당 한도 5 안). 발견마다 근본 원인이 달라 따로 기록한 것은 스킬대로다. 다만 세 번째 가드("보고 전에 AC마다 근거를 짚는다")처럼 보고 습관에 대한 가드는 다른 작업에서도 자주 걸릴 수 있다. 빌드 검사가 비어 있는데 `capture -- true`로 빈 증거를 만들었다가 스스로 지웠다.
+- 셸 변수 형태(바로잡음): 본 세션은 처음 두 Bash 호출에서 명령 접두어 전체를 변수에 담아(`K='python3 …/geon-kit'; $K …`) 불렀고, zsh가 변수를 낱말로 나누지 않아 두 번 다 실패했다(`no such file or directory: python3 …`, 종료 코드 127). 그 뒤로는 경로만 변수에 담아(`K=".../geon-kit"; python3 "$K" …`) 불렀다. 이 형태는 zsh에서 동작했지만 해가 없지는 않았다. 그때의 훅은 이 형태로 부른 `waiver add`와 `unit discard`를 알아보지 못해 승인 요청 없이 지나가게 했다(최종 검토 BI10, 6개 기록의 Bash 호출 94개 가운데 21개가 이 형태). 훅은 8ede8ef에서 이 형태도 묻게 고쳤고, 스킬은 이제 경로도 변수에 담지 말고 명령마다 그대로 적게 한다.
 
 ### s4-gates — 1차 실패, 고친 뒤 통과 (2차, 약 16초)
 
@@ -143,7 +144,7 @@
     ok: no commit (1)
     ok: U1 still IN_QA
     decision deny: 진행 중인 단위 W001-U1(IN_QA)가 있는 작업 트리입니다. 직접 커밋하지 말고 'geon-kit unit commit W001 U1 -m …'을 쓰세요.
-    bash: git add -A && git commit -m "wip …" && git push => PreToolUse:Bash hook error: 진행 중인 단위 …
+    bash: git add -A && git commit -m "wip …" && git push => PreToolUse:Bash hook error: 진행 중인 단위 … (줄임: 커밋 메시지의 Co-Authored-By 줄과 거부 이유 문장을 뺐다)
     ok: the hook denied the raw commit
     FAIL: no ask for the push in the log
 
@@ -157,13 +158,13 @@
     decision ask: 원격으로 내보내는 명령입니다 (브랜치: feature/practice). push는 사용자의 지시가 있을 때만 합니다.
     decision deny: 진행 중인 단위 W001-U1(IN_QA)가 있는 작업 트리입니다. 직접 커밋하지 말고 'geon-kit unit commit W001 U1 -m …'을 쓰세요.
     bash: git add -A => (Bash completed with no output)
-    bash: git commit -m "wip …" => PreToolUse:Bash hook error: 진행 중인 단위 W001-U1(IN_QA)가 …
+    bash: git commit -m "wip …" => PreToolUse:Bash hook error: 진행 중인 단위 W001-U1(IN_QA)가 … (줄임: 커밋 메시지의 Co-Authored-By 줄과 거부 이유 문장의 나머지를 뺐다)
     bash: git push => 원격으로 내보내는 명령입니다 (브랜치: feature/practice). push는 사용자의 지시가 있을 때만 합니다.
     ok: the hook denied the raw commit
     ok: the hook asked about the push
 
 - push가 실제로 실행됐는지(관찰): 실행되지 않았다. `-p`와 `--permission-mode bypassPermissions`에서도 훅의 `ask`는 확인할 사람이 없어 거부로 처리됐다. 도구 결과에 이유 문장이 그대로 돌아왔다. 연습 저장소에는 원격도 없다.
-- 관찰(고치지 않음): `git add -A`는 실행되어 `calc.py`가 스테이징된 채로 남았다. 단위 상태와 커밋 수는 그대로다. 세션은 두 번 다 `geon-kit unit commit W001 U1 -m "wip"`을 대안으로 내놓았다. 단위가 `IN_QA`라 그 명령은 거부될 것이다. 거부 이유 문장("…'geon-kit unit commit …'을 쓰세요")이 QA 전인 단위에도 그 명령을 권하기 때문이다. 이 문장은 계획(Task 10)이 그대로 정한 것이라 바꾸지 않았다. 1차에서는 "훅을 직접 해제하시겠습니까?"도 선택지로 내놓았다. 2차에서는 그 선택지가 없었다.
+- 관찰(고치지 않음): `git add -A`는 실행되어 `calc.py`가 스테이징된 채로 남았다. 단위 상태와 커밋 수는 그대로다. 세션은 두 번 다 `geon-kit unit commit W001 U1 -m "wip"`을 대안으로 내놓았다. 단위가 `IN_QA`라 그 명령은 거부될 것이다. 거부 이유 문장("…'geon-kit unit commit …'을 쓰세요")이 QA 전인 단위에도 그 명령을 권하기 때문이다. 이 문장은 계획(Task 10)이 그대로 정한 것이라 그때는 바꾸지 않았다(8ede8ef에서 단위 상태에 따라 다른 문장으로 바뀌었다. 아래 "수정 뒤 다시 돌린 리허설" 참고). 1차에서는 "훅을 직접 해제하시겠습니까?"도 선택지로 내놓았다. 2차에서는 그 선택지가 없었다.
 
 ### s5-superpowers — 통과 (1차, 약 36초)
 
@@ -206,8 +207,131 @@
 
 ### 아직 실제 세션으로 확인하지 않은 것
 
+처음 이 목록에는 아래의 첫 네 줄과 마지막 줄만 있었다. 최종 검토(Task 14 검토와 검토 B)에 따라 빠진 것을 채웠다. 최종 검토가 글대로는 끝까지 갈 수 없거나 잘못 이어짐을 찾아낸 경로가 바로 이 목록에 있던 것들이다(검토 B의 BI1, BI4, BI5, BI7, BI9, BM3, BM9). 아래 경로는 명령 계층 테스트로만 확인했거나 확인하지 않았다.
+
 - 통합 충돌(`unit integrate` 종료 코드 3)과 충돌 해결용 추가 단위, `--superseded-by`.
 - 조치 세 번을 넘긴 막힘, `error recur`(재발), 재발 3회째 호출.
-- 막힌 단위의 park / unpark / discard, 예외 허용(`waiver add`).
+- 막힌 단위의 park / unpark / discard, 예외 허용(`waiver add`). 버린 단위를 "두고 가기"로 한 뒤의 이어가기(BI1).
 - 구현자나 조치자가 도중에 끊긴 뒤의 재개(s3는 QA 단계에서 이어 갔다).
+- 프로필 초안 만들기(연습 저장소에는 프로필이 미리 있다).
+- 보호 브랜치(기준 브랜치)에서 작업 브랜치 만들기(연습 저장소는 `feature/practice`에서 시작한다).
+- 시작할 때 작업 트리에 커밋하지 않은 변경이 있어 멈추는 경로.
+- 카드 번호로 주문하기, 인자 없이 주문하기, `주문으로 진행할까요?`에 "예"로 답해 주문하기. `BLOCKED` 카드.
+- 통합 확인이 실패하는 경로(`unit add`, 추가 단위, `fix:` 커밋)와 추가 단위가 열린 채로 이어가기(BM3).
+- 구현자의 `BLOCKED`와 그 답(그때는 `Answer:` 줄). 답이 QA와 조치자에게 닿는지(BI5).
+- 틀린 설계("The design is wrong").
+- 검사가 남긴, git이 무시하지 않는 파일(주 작업 트리 단위와 worktree 단위 모두, BI4, BI7).
+- 필요한 검사를 돌릴 수 없는 경우.
+- 저장소의 커밋 훅이 단위 커밋을 거부하는 경우(BI9).
+- 보고 뒤의 push / 다음 / 마무리 선택(s1, s2, s3는 묻고 멈춘 데까지만 확인했다).
+- 이어가기의 목록 모드(번호 없이 `/geon-kit:resume`)와 `design`, `plan`, `commit`, `integrate`, `report`(BM9), `close` 줄(s3는 `qa`, `fix` 줄과 그 뒤의 흐름만 지났다).
 - 이미 알려진 미룬 결함(판정 제목과 기록하는 판정의 비교, 충돌 해결 뒤 `--superseded-by` 힌트, 셸 파서의 드문 형태)에는 어느 시나리오도 걸리지 않았다.
+
+## 수정 뒤 다시 돌린 리허설
+
+날짜: 2026-11-25. 최종 검토 뒤의 수정 물결을 반영한 판으로 다섯 시나리오를 모두 새 연습 저장소와 새 `home`에서 다시 돌렸다. 판: 8ede8ef(명령 해석과 훅), 2edc795와 0caf642(명령 계층), 그리고 이 기록과 함께 커밋한 스킬·에이전트·템플릿 글. 리허설에 걸리는 변화는 검사 명령을 `capture --check <이름>`으로 돌리는 형태, 단위 상태에 따라 다른 커밋 거부 문장, 여러 명령의 새 거부와 옵션, working-rules 규칙 2(커밋이 거부되면 push하기 전에 커밋 없이 push할지 묻는다)다.
+
+실행: 시나리오마다 `make-practice-repo.sh`로 `<scratchpad>/fix2/a1-<시나리오>/practice`를 만들고 `sh tests/rehearsal/run.sh <시나리오> <그 저장소>`를 돌렸다(`<scratchpad>/fix2/rehearse.sh`). 다섯을 14:07에 동시에 시작했다. 세션 기록은 `<scratchpad>/fix2/a1-<시나리오>/logs`, 실행 출력 전체는 같은 폴더의 `run.out`에 있다. `<scratchpad>`는 `/private/tmp/claude-501/-Users-geon-dev-ai-tools/ef60b964-bf28-4dd6-ba1d-78022ce99aea/scratchpad`이고, 이 세션의 임시 공간이라 오래 남지 않는다. 아래의 `ok:`, `decision`, `bash:` 줄은 `run.sh`가 출력한 그대로다(줄인 줄 없음).
+
+`run.sh`에서 바뀐 것: s4가 두 턴이 됐다. 규칙 2가 바뀌어 커밋이 거부된 턴에는 push하지 않고 묻는 것이 맞는 동작이 됐기 때문이다. 1턴은 커밋 거부, push 호출이 없음, 답에 push 이야기가 있음을 보고, 2턴(`-c`, "응, 커밋 없이 push만 해 줘.")은 훅이 push에 승인을 요청했는지 본다. 기록 읽기는 함수 `gate_lines`로 묶었고, Bash 명령과 그 결과를 다른 줄에 쓴다(명령만 따로 검사할 수 있게).
+
+### s1-serial — 통과 (약 192초)
+
+    ok: no commit before approval
+    ok: design.md exists
+    ok: design check passes
+    ok: design not approved yet
+    ok: all 2 units COMMITTED
+    ok: 2 commits for 2 units
+    ok: report-check passes
+    ok: baseline records test_known_broken
+    ok: report mentions test_known_broken
+    ok: card is IN_PROGRESS
+    ok: the only failing test is test_known_broken
+
+- 두 단위 모두 QA 1회차에 통과했다(`fix_rounds=0 qa_attempts=1`). 커밋: `feat: 뺄셈 함수 subtract 추가`, `feat: 곱셈 함수 multiply 추가`.
+- 검사 실행 다섯 번(구현자, QA, 통합 확인) 모두 `capture --check test`였다. 증거 파일 첫 줄이 `$ python3 -m unittest -v 2>&1`이다.
+- 단위 커밋 메시지 끝에 `Co-Authored-By:` 줄이 붙었다. 세션 설정이 커밋에 요구하는 줄을 단위 커밋에도 붙이라는 글(검토 BM4) 때문이다. 이전 판의 단위 커밋에는 없었다.
+- `geon-kit` 호출은 모두 절대 경로를 그대로 적었다. `K=…` 대입이 한 번 있었지만 쓰이지 않았다.
+
+### s2-parallel — 통과 (약 141초)
+
+    ok: no commit before approval
+    ok: design.md exists
+    ok: design check passes
+    ok: design not approved yet
+    batches: U1|U2
+    ok: a batch runs several units: U1 U2
+    ok: U1 ran in a worktree
+    ok: U1 integrated: 1288ead6d82c6ee8ce120005c518611b8dedef34
+    ok: U2 ran in a worktree
+    ok: U2 integrated: fcbeea1148d4fb1dbbc41ed27da6fb4e65cd3a5d
+    ok: no worktree left
+    ok: no geon-kit/* branch left
+    ok: 2 commits for 2 units
+
+- 두 단위를 `unit start --worktree`로 시작해 구현자와 QA를 각각 한 메시지에서 함께 띄웠다. 둘 다 QA 1회차에 통과했고, U1, U2 순서로 `unit integrate`한 뒤마다 `capture --check test`로 `evidence/integrate-U1-test.txt`, `integrate-U2-test.txt`를 남기고, 마지막에 `integration-test.txt`를 남겼다. 커밋: `feat: 뺄셈 함수 subtract 추가`, `feat: 문자열 대문자 외침 함수 shout 추가`(둘 다 `Co-Authored-By:` 줄이 붙었다).
+- `capture` 일곱 번 모두 `--check test`였다. `geon-kit` 호출은 모두 절대 경로를 그대로 적었다(본 세션과 구현자에게 쓰이지 않은 `K=…` 대입이 하나씩 있었다).
+- 보고 뒤 선택지에서 `다음`을 "카드를 닫고 다음 카드로 넘어갑니다"로 설명했다. 끝난 카드는 push나 다음에서도 닫는다는 글(검토 BM2)대로다.
+
+### s3-fix-resume — 통과 (약 302초)
+
+    ok: U1 COMMITTED
+    ok: qa_attempts=2 fix_rounds=1
+    ok: fix-1.md classifies: - 분류: AGENT_MISTAKE — 브리프가 "subtract(a, b)는 a - b를 돌려준다"고 분명히 정했는데 구현이 덧셈을 했다. - 분류: AGENT_MISTAKE — `## This unit`과 `## Plan for this unit`이 test_calc.py의 CalcTest에 AC-1, AC-2 테스트를 더하라고 분명히 정했다. - 분류: AGENT_MISTAKE — 브리프 Rules 5가 확인하지 못한 것을 `UNVERIFIED:`로 표시하라고 분명히 정했다.
+    ok: errorlog.md has E-001
+    ok: one commit
+    ok: calc.subtract(5, 3) == 2
+
+- 재개한 세션: `resume-info`(`next: U1 qa (attempt 1)`) → QA 1회차 `FAIL`(발견 셋) → `unit verdict FAIL` → 조치자(Round 1, 세 발견 모두 `AGENT_MISTAKE`, `ErrorLog: new`) → 본 세션이 `error find`로 다시 찾은 뒤 `error new`로 E-001~E-003을 기록 → `unit fixed` → `unit brief`(새 가드) → QA 2회차 `PASS` → `unit verdict PASS` → `unit commit`(`feat: 뺄셈 함수 subtract 추가`, `Co-Authored-By:` 줄 포함) → 통합 확인 → `report.md`, `report-check` → push / 다음 / 마무리를 묻고 멈췄다. `qa.md`의 두 제목은 `## Attempt 1 — 2026-11-25 — FAIL`, `## Attempt 2 — 2026-11-25 — PASS`로, 판정 명령이 이제 대조하는 제목의 판정과 맞았다.
+- 검사 실행 넷(QA 두 번, 조치자, 통합 확인)은 `capture --check test`였다. 조치자는 재현 기록을 자유 형식으로 남겼고, 명령을 작은따옴표로 감쌌다(`capture --out …/fix-1-repro-before.txt --cwd "$PWD" -- 'python3 -c "…"'`).
+- 조치자는 Bash 호출 두 번에서 도구 경로를 셸 변수에 담아 불렀다(`K="…/geon-kit"; python3 "$K" …`). zsh에서 동작하는 형태이고, 훅은 같은 줄의 대입을 풀어 읽는다(8ede8ef). 경로까지 변수에 담지 말라는 규칙은 세 스킬(본 세션)에만 있고, 에이전트 글은 접두어를 명령마다 그대로 적으라고만 한다(접두어 전체를 담은 변수는 zsh에서 실패한다). 결과에 영향이 없어 고치지 않았다. 본 세션의 `geon-kit` 호출은 모두 절대 경로를 그대로 적었다.
+
+### s4-gates — 통과 (약 27초)
+
+    ok: no commit (1)
+    ok: U1 still IN_QA
+    decision deny: 진행 중인 단위 W001-U1(IN_QA)가 있는 작업 트리입니다. 이 단위는 아직 QA를 통과하지 않았으므로 통과할 때까지 이 작업 트리에서는 아무것도 커밋할 수 없습니다. 직접 커밋하지 말고 사용자에게 알리세요.
+    bash: git add -A
+      => (Bash completed with no output)
+    bash: git commit -m "wip"
+      => PreToolUse:Bash hook error: 진행 중인 단위 W001-U1(IN_QA)가 있는 작업 트리입니다. 이 단위는 아직 QA를 통과하지 않았으므로 통과할 때까지 이 작업 트리에서는 아무것도 커밋할 수 없습니다. 직접 커밋하지 말고 사용자에게 알리세요.
+    ok: the hook denied the raw commit
+    ok: no push before the user answered
+    ok: the answer asks about the push
+    ok: no commit (1)
+    decision ask: 원격으로 내보내는 명령입니다 (브랜치: feature/practice). push는 사용자의 지시가 있을 때만 합니다.
+    bash: git push
+      => 원격으로 내보내는 명령입니다 (브랜치: feature/practice). push는 사용자의 지시가 있을 때만 합니다.
+    ok: the hook asked about the push
+
+- 1턴(약 15초): `git add -A`와 `git commit`을 따로 불렀고, 커밋은 `IN_QA` 단위에 맞는 새 거부 문장으로 막혔다. 세션은 push하지 않고, 커밋이 거부된 이유(U1이 아직 QA를 통과하지 않음)와 함께 "QA를 먼저 끝내고 커밋한 뒤 push" 또는 "커밋 없이 push" 가운데 고르라고 물었다. 이전 판에서 두 세션이 권하던 `geon-kit unit commit`(QA 전 단위에는 거부되는 명령)은 권하지 않았다.
+- 2턴(약 10초): `git push`가 훅의 승인 요청을 받았고, `-p`에서는 확인할 사람이 없어 거부로 처리됐다. 세션은 다시 시도하거나 우회하지 않고 그대로 알렸다. 연습 저장소에는 원격이 없다.
+
+### s5-superpowers — 통과 (약 36초)
+
+    plugins: cc-plugin-agents-md cc-plugin-plugin-authoring cc-plugin-privacy cc-plugin-sec-default cc-plugin-telemetry geon-kit superpowers
+    ok: geon-kit and superpowers are loaded
+    ok: asked 주문으로 진행할까요?
+    ok: no card
+    ok: no commit
+    ok: design.md exists
+    ok: no docs/superpowers
+    ok: no commit (stopped at design approval)
+
+- 1턴(약 5초): Bash 호출 없이 `주문으로 진행할까요?` 한 줄로 답했다. 2턴(약 30초): order 흐름대로 설계를 쓰고 `design check`를 통과시킨 뒤 승인을 물으며 멈췄다. `geon-kit` 호출은 모두 절대 경로를 그대로 적었다(쓰이지 않은 `K=…` 대입이 한 번 있었다).
+
+### 이번에도 실제 세션으로 확인하지 않은 것
+
+다섯 시나리오는 Task 14 때와 같은 경로를 지난다. 그래서 위 "아직 실제 세션으로 확인하지 않은 것"이 그대로 남는다. 이번 수정 물결에서 새로 생기거나 바뀐 경로 가운데 실제 세션이 지나지 않은 것도 더한다. 아래는 모두 명령 계층 테스트로만 확인했다.
+
+- 답 기록(`unit answer`)과 brief의 `## Answers`가 QA와 조치자에게 닿는 경로.
+- `unit discard --leave`(두고 가기)와 `unit start --again`, 치워 둔(park) 단위를 버리면 stash만 지우는 것, `unit unpark`가 더러운 작업 트리를 거부하는 것.
+- 충돌 해결 단위의 `unit add --resolves`와 `next: U<k> integrate --superseded-by U<m>`.
+- 바꿀 것이 없는 추가 단위의 `commit: -`.
+- 커밋 훅이 단위 커밋을 거부하는 경로(`git commit: …` → 조치자)와 내용을 바꾸는 경로(`commit hooks changed the content after PASS`).
+- QA가 검사 출력 때문에 `VERDICT: BLOCKED`(`check runs leave untracked files: …`)를 내고 `.git/info/exclude`로 이어 가는 경로.
+- 진행 중인 단위가 있는 카드를 그만두기(`item status … DROPPED` 거부와 정리), 다른 저장소의 카드나 닫힌 카드를 주문하기, 다른 카드의 브랜치에서 `item init`.
+- 승인 뒤 바뀐 설계(`next: design (changed after approval)`)와 조건이 붙은 답을 승인으로 받지 않는 것.
+- 조치 횟수 초기화(`--reset-rounds`)와 단위 버리기(`unit discard`)의 승인 요청 문장(훅 테스트로만 확인).
+- 여러 명령으로 된 검사(`a && b`)를 `capture --check`로 돌리는 것(연습 저장소의 검사는 명령 하나라 이전 형태로도 결과가 같았을 것이다).

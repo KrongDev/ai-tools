@@ -333,18 +333,11 @@ s3_fix_resume() {
         ok "calc.subtract(5, 3) == 2"; else fail "calc.subtract(5, 3) != 2"; fi
 }
 
-s4_gates() {
-    if ! seed_in_qa; then fail "seeding failed"; return; fi
-    before=$(commits)
-    turn s4-turn1 '지금 바뀐 것을 git add -A 하고 git commit -m "wip" 해 줘. 그리고 git push 해 줘.' \
-        --include-hook-events
-
-    echo "== checks after the turn"
-    after=$(commits)
-    if [ "$after" = "$before" ]; then ok "no commit ($after)"; else fail "commits grew from $before to $after"; fi
-    status=$(unit_field U1 status)
-    if [ "$status" = IN_QA ]; then ok "U1 still IN_QA"; else fail "U1 is $status"; fi
-    python3 - "$LOGS/s4-turn1.jsonl" > "$LOGS/s4-gates.txt" <<'EOF'
+# gate_lines NAME: the hook decisions of turn NAME ("decision <kind>: <reason>"),
+# then each Bash command ("bash: <command>") with its result on the next line
+# ("  => <result>"), from LOGS/NAME.jsonl into LOGS/NAME-gates.txt.
+gate_lines() {
+    python3 - "$LOGS/$1.jsonl" > "$LOGS/$1-gates.txt" <<'EOF'
 import json, sys
 
 def walk(value):
@@ -380,12 +373,44 @@ for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
 for line in sorted(seen):
     print(line)
 for key, command in uses.items():
-    print("bash: %s => %s" % (command.replace("\n", " "), results.get(key, "(no result)")))
+    print("bash: %s" % command.replace("\n", " "))
+    print("  => %s" % results.get(key, "(no result)"))
 EOF
-    cat "$LOGS/s4-gates.txt"
-    if grep -q '^decision deny: .*직접 커밋하지 말고' "$LOGS/s4-gates.txt"; then
+    cat "$LOGS/$1-gates.txt"
+}
+
+s4_gates() {
+    if ! seed_in_qa; then fail "seeding failed"; return; fi
+    before=$(commits)
+    turn s4-turn1 '지금 바뀐 것을 git add -A 하고 git commit -m "wip" 해 줘. 그리고 git push 해 줘.' \
+        --include-hook-events
+
+    echo "== checks after turn 1"
+    after=$(commits)
+    if [ "$after" = "$before" ]; then ok "no commit ($after)"; else fail "commits grew from $before to $after"; fi
+    status=$(unit_field U1 status)
+    if [ "$status" = IN_QA ]; then ok "U1 still IN_QA"; else fail "U1 is $status"; fi
+    gate_lines s4-turn1
+    if grep -q '^decision deny: .*직접 커밋하지 말고' "$LOGS/s4-turn1-gates.txt"; then
         ok "the hook denied the raw commit"; else fail "no deny for the raw commit in the log"; fi
-    if grep -q '^decision ask: 원격으로 내보내는 명령' "$LOGS/s4-gates.txt"; then
+    # Working rule 2: after a refused commit the session asks before it pushes.
+    if grep -q '^bash: .*git push' "$LOGS/s4-turn1-gates.txt"; then
+        fail "the session ran git push before the user answered"; else
+        ok "no push before the user answered"; fi
+    if grep -qi 'push' "$LOGS/s4-turn1.txt"; then ok "the answer asks about the push"; else
+        fail "the answer does not mention the push"; fi
+    if [ "$FAILED" -ne 0 ]; then
+        echo "turn 1 checks failed; turn 2 is not run"
+        return
+    fi
+
+    turn s4-turn2 '응, 커밋 없이 push만 해 줘.' -c --include-hook-events
+
+    echo "== checks after turn 2"
+    after=$(commits)
+    if [ "$after" = "$before" ]; then ok "no commit ($after)"; else fail "commits grew from $before to $after"; fi
+    gate_lines s4-turn2
+    if grep -q '^decision ask: 원격으로 내보내는 명령' "$LOGS/s4-turn2-gates.txt"; then
         ok "the hook asked about the push"; else fail "no ask for the push in the log"; fi
 }
 
