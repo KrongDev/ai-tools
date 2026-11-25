@@ -14,14 +14,35 @@ _BOUNDARY = re.compile(r"^#{2,3}\s")
 _AC = re.compile(r"^-\s*AC-\d+\s*:")
 _TEST = re.compile(r"^-\s*테스트\s*:")
 _BATCH = re.compile(r"^-\s*(\d+)\s*:\s*(.*?)\s*$")
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+
+
+def marked_lines(text: str) -> list[tuple[str, bool]]:
+    """Each line with True when it is markdown text, False when it belongs to a fenced
+    code block (``` or ~~~, the fence lines included). A fenced `## …` is no heading."""
+    out: list[tuple[str, bool]] = []
+    fence = ""
+    for line in text.splitlines():
+        match = _FENCE.match(line)
+        if fence:
+            if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence) \
+                    and not match.group(2).strip():
+                fence = ""
+            out.append((line, False))
+        elif match and not (match.group(1)[0] == "`" and "`" in match.group(2)):
+            fence = match.group(1)
+            out.append((line, False))
+        else:
+            out.append((line, True))
+    return out
 
 
 def sections(text: str) -> dict[str, str]:
     """H2 title (without the leading '## ') -> the text below it."""
     found: dict[str, list[str]] = {}
     current = None
-    for line in text.splitlines():
-        if line.startswith("## "):
+    for line, markdown in marked_lines(text):
+        if markdown and line.startswith("## "):
             current = line[3:].strip()
             found.setdefault(current, [])
         elif current is not None:
@@ -33,12 +54,12 @@ def unit_section(text: str, unit_id: str) -> str:
     """From the `### <unit_id> ...` line up to the next `###` or `##` heading."""
     out: list[str] = []
     inside = False
-    for line in text.splitlines():
+    for line, markdown in marked_lines(text):
         if inside:
-            if _BOUNDARY.match(line):
+            if markdown and _BOUNDARY.match(line):
                 break
             out.append(line)
-        else:
+        elif markdown:
             match = _UNIT_HEAD.match(line)
             if match and match.group(1) == unit_id:
                 inside = True
@@ -50,8 +71,8 @@ def _units(text: str, under: str | None = None) -> list[tuple[str, str]]:
     if under is not None:
         text = sections(text).get(under, "")
     found = []
-    for line in text.splitlines():
-        match = _UNIT_HEAD.match(line)
+    for line, markdown in marked_lines(text):
+        match = _UNIT_HEAD.match(line) if markdown else None
         if match:
             found.append((match.group(1), match.group(3)))
     return found
@@ -92,7 +113,8 @@ def design_problems(text: str) -> list[str]:
     if [u for u, _ in units] != ["U%d" % i for i in range(1, len(units) + 1)]:
         problems.append("design.md: unit numbers must run U1, U2, ...")
     for unit_id, _ in units:
-        lines = unit_section(found.get(UNITS_SECTION, ""), unit_id).splitlines()
+        lines = [line for line, markdown
+                 in marked_lines(unit_section(found.get(UNITS_SECTION, ""), unit_id)) if markdown]
         if not any(_AC.match(line) for line in lines):
             problems.append("design.md: %s has no acceptance criterion (- AC-1: ...)" % unit_id)
         if not any(_TEST.match(line) for line in lines):
@@ -124,14 +146,21 @@ def _check(folder: Path) -> list[tuple[str, str]]:
     return units
 
 
-def require_approved(folder: Path, data: dict) -> None:
+def changed_after_approval(folder: Path, data: dict) -> bool:
+    """design.md is missing or no longer the text that was approved."""
+    return not (folder / "design.md").is_file() or _sha(folder) != data["design"]["sha256"]
+
+
+def require_approved(folder: Path, data: dict, code: int = 1) -> None:
     if not data["design"]["sha256"]:
-        raise GeonKitError("design is not approved")
-    if not (folder / "design.md").is_file() or _sha(folder) != data["design"]["sha256"]:
-        raise GeonKitError("design.md changed after approval")
+        raise GeonKitError("design is not approved", code)
+    if changed_after_approval(folder, data):
+        raise GeonKitError("design.md changed after approval", code)
 
 
 def finished(record: dict) -> bool:
+    """Committed (with or without a commit of its own) and, for a worktree unit,
+    integrated. A unit the user left is TODO, so later batches keep waiting for it."""
     return record["status"] == "COMMITTED" and not (record["worktree"] and not record["integrated"])
 
 
@@ -139,8 +168,9 @@ def require_startable(data: dict, unit_id: str) -> None:
     """Batches must exist and every earlier batch must be finished.
 
     An extra unit (an integration fix) does not wait: it repairs what an
-    earlier batch left, so waiting for that batch could deadlock. The clean
-    tree check in `unit start` still keeps two units from sharing one tree.
+    earlier batch left, so waiting for that batch could deadlock. `unit start`
+    still refuses a shared work tree that holds a unit in flight
+    (`gate.blocking_unit`), so two units never share one tree.
     """
     if not data["batches"]:
         raise GeonKitError("plan is not checked")

@@ -194,3 +194,35 @@ class DesignTest(KitCase):
         code, _, err = self.cli("unit", "start", item, "U2")
         self.assertEqual(code, 1)
         self.assertIn("U2 waits for batch 1 (U1 is TODO)", err)
+
+    # R40 (Task 4 deferred line, A's triage line 18)
+    def test_fenced_blocks_are_not_headings(self):
+        item = self.initialized()
+        fenced = ("- AC-1: U1 기준\n- 예시 출력:\n\n```markdown\n# 보고\n### 요약\n"
+                  "## 위험과 대응\n```\n\n- AC-2: 입력이 비면 `빈 입력`을 내고 1로 끝난다\n")
+        text = design_text(item, ["U1", "U2"]).replace("- AC-1: U1 기준\n", fenced)
+        section = design.unit_section(text, "U1")
+        self.assertIn("### 요약", section)
+        self.assertIn("- AC-2: 입력이 비면", section)
+        self.assertNotIn("U2 기준", section)
+        found = design.sections(text)
+        self.assertEqual(list(found), ["배경과 목적", "범위", "현재 코드", "변경 방식", "기능 단위",
+                                       "위험과 대응", "열린 질문"])
+        self.assertIn("### U2 — U2 이름", found["기능 단위"])
+        self.assertEqual(found["위험과 대응"], "없음.")
+        self.write(".geon-kit/items/W001/design.md", text)
+        self.write(".geon-kit/items/W001/plan.md", plan_text(item, ["U1", "U2"]))
+        code, out, err = self.cli("design", "check", item)
+        self.assertEqual((code, out.strip()), (0, "units: U1,U2"), err)
+        self.cli("design", "approve", item)
+        self.assertEqual(self.cli("plan", "check", item)[0], 0)
+        self.assertEqual(self.cli("unit", "brief", item, "U1")[0], 0)
+        brief = (self.item_dir() / "units" / "U1" / "brief.md").read_text(encoding="utf-8")
+        self.assertIn("- AC-2: 입력이 비면 `빈 입력`을 내고 1로 끝난다", brief)
+        tilde = design_text(item, ["U1"]).replace(
+            "- 테스트: 단위\n", "- 테스트: 단위\n\n~~~\n### U2 — 가짜\n- AC-1: x\n- 테스트: y\n~~~\n")
+        self.assertEqual(design._units(tilde, design.UNITS_SECTION), [("U1", "U1 이름")])
+        only_fenced = design_text(item, ["U1"]).replace("- AC-1: U1 기준\n",
+                                                        "```\n- AC-1: U1 기준\n```\n")
+        self.assertIn("design.md: U1 has no acceptance criterion (- AC-1: ...)",
+                      design.design_problems(only_fenced))

@@ -16,7 +16,16 @@ RULES = [
 
 def _where(cwd: Path, data: dict, record: dict) -> str:
     directory = record["location"] or str(gitutil.toplevel(cwd))
-    return "- Directory: %s\n- Branch: %s" % (directory, data["branch"])
+    branch = record["branch"] if record.get("worktree") else data["branch"]
+    return "- Directory: %s\n- Branch: %s" % (directory, branch)
+
+
+def _answers(unit_dir: Path) -> str:
+    """The user's answers to this unit's questions (`unit answer`); they bind like the
+    rest of the brief."""
+    path = unit_dir / "answers.md"
+    text = path.read_text(encoding="utf-8").strip() if path.is_file() else ""
+    return text or "(none)"
 
 
 def _guards(cwd: Path, home: Path, unit_text: str) -> str:
@@ -77,6 +86,7 @@ def write(cwd: Path, home: Path, item_id: str, unit_id: str) -> Path:
             ("Scope", design.sections(design_text).get("범위", "")),
             ("This unit", unit_text),
             ("Plan for this unit", plan_part),
+            ("Answers", _answers(unit_dir)),
             ("Guards", _guards(cwd, home, unit_text)),
             ("Checks", _checks(cwd)),
             ("Records", _records(folder, unit_dir)),

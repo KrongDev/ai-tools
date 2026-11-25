@@ -71,3 +71,38 @@ class ItemsTest(KitCase):
         self.assertEqual(self.cli("item", "status", "W001", "NOPE")[0], 2)
         self.assertEqual(self.cli("item", "status", "W001", "IN_PROGRESS")[0], 0)
         self.assertEqual(self.cli("item", "status", "W001", "TODO")[0], 1)
+
+    # R27 (BI8): a dropped card leaves no unit holding a work tree
+    def test_drop_refuses_while_a_unit_holds_a_work_tree(self):
+        item = self.ready_item(units=("U1", "U2"), batches=[["U1", "U2"]])
+        self.cli("item", "status", item, "IN_PROGRESS")
+        self.to_in_qa(item, "U1")
+        self.assertEqual(self.cli("unit", "start", item, "U2", "--worktree")[0], 0)
+        card = self.home / "items" / f"{item}.md"
+        before = card.read_bytes()
+        _, err = self.assert_refused(("item", "status", item, "DROPPED"), 3,
+                                     f"cannot drop {item} while units hold a work tree: "
+                                     "U1 (IN_QA), U2 (IMPLEMENTING, worktree)")
+        for way_out in ("unit block", "unit discard --yes", "unit park"):
+            self.assertIn(way_out, err)
+        self.assertNotIn("unit integrate", err)
+        self.assertEqual(card.read_bytes(), before)
+        self.cli("unit", "block", item, "U1", "--reason", "그만두기")
+        self.assert_refused(("item", "status", item, "DROPPED"), 3, "U1 (BLOCKED)")
+        self.assertEqual(self.cli("unit", "park", item, "U1")[0], 0)
+        _, err = self.assert_refused(("item", "status", item, "DROPPED"), 3,
+                                     "while units hold a work tree: U2 (IMPLEMENTING, worktree)")
+        self.assertNotIn("U1", err)
+        wt = self.repo / ".geon-kit" / "worktrees" / f"{item}-U2"
+        self.write("src/b.txt", "two\n", cwd=wt)
+        self.write(f".geon-kit/items/{item}/units/U2/impl.md", "# 구현 보고\n")
+        self.cli("unit", "submit", item, "U2")
+        self.assertEqual(self.verdict(item, "U2", "PASS")[0], 0)
+        self.assertEqual(self.cli("unit", "commit", item, "U2", "-m", "feat: 둘")[0], 0)
+        _, err = self.assert_refused(("item", "status", item, "DROPPED"), 3,
+                                     "U2 (COMMITTED, worktree)")
+        self.assertIn("unit integrate", err)
+        self.assertEqual(self.cli("unit", "integrate", item, "U2")[0], 0)
+        code, _, err = self.cli("item", "status", item, "DROPPED")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(items.load(self.home, item)[0]["status"], "DROPPED")

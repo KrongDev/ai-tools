@@ -55,6 +55,46 @@ class CaptureTest(KitCase):
         self.assertIn("FAILED test_old", (base / "test.txt").read_text())
         self.assertEqual(state.load(self.item_dir())["baseline"]["failed"], ["test"])
         self.assertEqual(self.cli("item", "status", item, "DROPPED")[0], 0)
+        self.git("switch", "-q", "-c", "work2")  # R31: W001's branch stays W001's
         second = self.ready_item(title="둘째")
         self.assertIn("baseline: reused from W001", self.cli("baseline", "run", second)[1])
         self.assertTrue((self.item_dir(second) / "baseline" / "test.txt").exists())
+
+    # R23 (A-I9, BI3): a profile check runs whole, through /bin/sh -c
+    def test_capture_check_runs_the_profile_command_whole(self):
+        command = "echo build-ok && sh -c 'echo \"1 test FAILED\"; exit 1'"
+        self.profile(check_test=command)
+        out_file = self.tmp / "ev" / "qa-1-test.txt"
+        code, out, err = self.cli("capture", "--check", "test", "--out", str(out_file))
+        self.assertEqual(code, 1, err)
+        lines = out_file.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(lines, ["$ " + command, "build-ok", "1 test FAILED", "EXIT_CODE=1"])
+        self.assertEqual(out.splitlines()[-1], "EXIT_CODE=1")
+
+    def test_capture_check_runs_in_cwd_or_at_the_top_level(self):
+        self.profile(check_build="pwd -P", check_integration="pwd -P && exit 4")
+        sub = self.repo / "app 하위"
+        sub.mkdir()
+        out_file = self.tmp / "b.txt"
+        self.assertEqual(self.cli("capture", "--check", "build", "--out", str(out_file),
+                                  "--cwd", str(sub))[0], 0)
+        self.assertEqual(out_file.read_text(encoding="utf-8").splitlines()[1], str(sub))
+        self.assertEqual(self.cli("capture", "--check", "build", "--out", str(out_file),
+                                  repo=sub)[0], 0)
+        self.assertEqual(out_file.read_text(encoding="utf-8").splitlines()[1], str(self.repo))
+        code, _, _ = self.cli("capture", "--check", "integration", "--out", str(out_file))
+        self.assertEqual(code, 4)
+        self.assertTrue(out_file.read_text(encoding="utf-8").endswith("EXIT_CODE=4\n"))
+
+    def test_capture_check_refusals(self):
+        self.ready_item()
+        out_file = self.tmp / "c.txt"
+        self.assert_refused(("capture", "--check", "test", "--out", str(out_file)), 3,
+                            "profile missing")
+        self.profile(check_lint="")
+        for name in ("lint", "nosuch"):
+            self.assert_refused(("capture", "--check", name, "--out", str(out_file)), 1,
+                                "geon-kit: check.%s is not set" % name)
+        self.assert_refused(("capture", "--check", "test", "--out", str(out_file), "--", "true"),
+                            2, "--check and a command after -- cannot be used together")
+        self.assertFalse(out_file.exists())

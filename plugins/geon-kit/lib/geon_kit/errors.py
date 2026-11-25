@@ -67,7 +67,7 @@ def _render_log(index: dict) -> str:
                 "- 증상: %s" % e["symptom"],
                 "- 근본 원인: %s" % e["cause"],
                 "- 조치: %s" % e["fix"],
-                "- 재발 방지 규칙: %s" % e["guard_id"],
+                "- 재발 방지 규칙: %s" % (e["guard_id"] or "(없음)"),
                 "- 횟수: %d" % e["count"]]
         if e.get("signature"):
             out.append("- 오류 서명: %s" % e["signature"])
@@ -81,6 +81,8 @@ def _render_log(index: dict) -> str:
 def _render_guards(index: dict) -> str:
     out = ["# 재발 방지 규칙\n"]
     for e in index["entries"]:
+        if not e["guard"]:
+            continue
         out += ["\n## %s — [%s]\n" % (e["guard_id"], e["scope"]), e["guard"],
                 "- 출처: %s (×%d)" % (e["id"], e["count"]),
                 "- 키워드: %s" % ", ".join(e["keywords"])]
@@ -150,26 +152,34 @@ def _new(args) -> int:
     with _index_lock(home), state.locked(folder):
         data = state.load(folder)
         state.unit_record(data, args.unit)
-        if data["guards_added"] >= limits.MAX_GUARDS_PER_ITEM:
-            raise GeonKitError("guard cap reached for %s (%d)"
-                               % (args.item, limits.MAX_GUARDS_PER_ITEM))
+        # The cap is on the guards an item adds, not on the entries: past it the
+        # mistake is still recorded, so that a recurrence can be counted.
+        capped = data["guards_added"] >= limits.MAX_GUARDS_PER_ITEM
         index = _load(home)
         number = index["next"]
-        entry = {"id": "E-%03d" % number, "guard_id": "G-%03d" % number, "title": args.title,
-                 "scope": scope, "keywords": _keywords(args.keywords),
+        entry = {"id": "E-%03d" % number, "guard_id": None if capped else _guard_id(number),
+                 "title": args.title, "scope": scope, "keywords": _keywords(args.keywords),
                  "signature": signature(text), "count": 1,
                  "origin": {"project": project, "item": args.item, "unit": args.unit,
                             "stage": args.stage, "date": paths.today()},
                  "symptom": args.symptom, "cause": args.cause, "fix": args.fix,
-                 "guard": args.guard, "recurrences": []}
+                 "guard": "" if capped else args.guard, "recurrences": []}
         index["entries"].append(entry)
         index["next"] = number + 1
         _save(home, index)
-        data["guards_added"] += 1
-        state.save(folder, data)
+        if not capped:
+            data["guards_added"] += 1
+            state.save(folder, data)
     print("error: %s" % entry["id"])
-    print("guard: %s" % entry["guard_id"])
+    if capped:
+        print("guard: none (cap reached for %s)" % args.item)
+    else:
+        print("guard: %s" % entry["guard_id"])
     return 0
+
+
+def _guard_id(number: int) -> str:
+    return "G-%03d" % number
 
 
 def _find(args) -> int:
@@ -190,7 +200,8 @@ def _find(args) -> int:
         return 0
     scored.sort(key=lambda pair: (pair[0], int(pair[1]["id"][2:])), reverse=True)
     for score, e in scored:
-        print("%s  score=%d  %s  [%s: %s]" % (e["id"], score, e["title"], e["guard_id"], e["guard"]))
+        guard = "%s: %s" % (e["guard_id"], e["guard"]) if e["guard"] else "guard: none"
+        print("%s  score=%d  %s  [%s]" % (e["id"], score, e["title"], guard))
     return 0
 
 
@@ -217,6 +228,7 @@ def _recur(args) -> int:
                                      "item": args.item, "unit": args.unit, "why": args.why})
         if args.guard is not None:
             entry["guard"] = args.guard
+            entry["guard_id"] = entry["guard_id"] or _guard_id(int(entry["id"][2:]))
         _save(home, index)
     print("count: %d" % entry["count"])
     if entry["count"] >= limits.ESCALATE_AT_COUNT:

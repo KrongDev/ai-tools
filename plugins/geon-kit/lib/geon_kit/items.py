@@ -116,14 +116,19 @@ def _show(args) -> int:
 
 def _status(args) -> int:
     home = paths.home(args.home)
-    if args.status == "DONE":
+    if args.status in ("DONE", "DROPPED"):
         meta, _ = load(home, args.id)
-        if "DONE" in TRANSITIONS.get(meta.get("status", ""), set()):
+        if args.status in TRANSITIONS.get(meta.get("status", ""), set()):
             from . import report
-            problems = report.done_problems(meta)
-            if problems:
-                print("\n".join(problems), file=sys.stderr)
-                return 1
+            if args.status == "DONE":
+                problems = report.done_problems(meta)
+                if problems:
+                    print("\n".join(problems), file=sys.stderr)
+                    return 1
+            else:
+                problem = report.drop_problem(meta)
+                if problem:
+                    raise GeonKitError(problem, 3)
     change_status(home, args.id, args.status)
     return 0
 

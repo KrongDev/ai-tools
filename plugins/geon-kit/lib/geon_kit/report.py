@@ -15,11 +15,13 @@ def report_problems(folder: Path, item_id: str) -> list[str]:
     path = folder / "report.md"
     if not path.is_file():
         return ["report.md: missing file"]
-    lines = path.read_text(encoding="utf-8").splitlines()
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines()
     problems = []
     prefix = "# 보고 — %s" % item_id
     if not lines or not lines[0].startswith(prefix):
         problems.append("report.md: first line must start with '%s'" % prefix)
+    lines = [line for line, markdown in design.marked_lines(text) if markdown]
     if not any(line.strip() in RESULTS for line in lines):
         problems.append("report.md: result line must be '결과: 완료|일부 완료|중단'")
     found = [line[3:].strip() for line in lines if line.startswith("## ")]
@@ -49,6 +51,25 @@ def done_problems(meta: dict) -> list[str]:
         elif not design.finished(record):
             problems.append("%s is COMMITTED but not integrated" % unit_id)
     return problems + report_problems(folder, meta["id"])
+
+
+def drop_problem(meta: dict) -> Optional[str]:
+    """Why the card cannot be DROPPED yet: a unit of it still gates a work tree or
+    still has its own worktree."""
+    folder = _item_folder(meta)
+    if folder is None:
+        return None
+    from . import gate
+    data = state.load(folder)
+    holding = gate.holding_units(data)
+    if not holding:
+        return None
+    text = ("cannot drop %s while units hold a work tree: %s; first unit block, then "
+            "unit discard --yes, or unit park" % (meta["id"], ", ".join(holding)))
+    if any(r["status"] == "COMMITTED" and r["worktree"] and not r["integrated"]
+           for r in data["units"].values()):
+        text += "; a committed worktree unit needs unit integrate"
+    return text
 
 
 def cmd_check(args) -> int:
@@ -92,6 +113,8 @@ def cmd_summary(args) -> int:
 def _next_lines(folder: Path, data: dict, item_id: str) -> list[str]:
     if not data["design"]["sha256"]:
         return ["next: design"]
+    if design.changed_after_approval(folder, data):
+        return ["next: design (changed after approval)"]
     if not data["batches"]:
         return ["next: plan"]
     lines = []
@@ -99,8 +122,8 @@ def _next_lines(folder: Path, data: dict, item_id: str) -> list[str]:
     for batch in data["batches"]:
         for unit_id in batch:
             record = data["units"].get(unit_id)
-            if record is None:
-                continue
+            if record is None or record.get("left"):
+                continue  # a unit the user left is settled; later batches still wait
             status = record["status"]
             if status == "TODO" and (earlier_done or record.get("extra")):
                 lines.append("next: %s start" % unit_id)
@@ -113,7 +136,9 @@ def _next_lines(folder: Path, data: dict, item_id: str) -> list[str]:
             elif status == "PASSED":
                 lines.append("next: %s commit" % unit_id)
             elif status == "COMMITTED" and record["worktree"] and not record["integrated"]:
-                lines.append("next: %s integrate" % unit_id)
+                resolver = state.resolver_of(data, unit_id)
+                lines.append("next: %s integrate" % unit_id
+                             + (" --superseded-by %s" % resolver if resolver else ""))
             elif status == "BLOCKED":
                 lines.append("next: %s blocked — %s" % (unit_id, record["block_reason"]))
         earlier_done = earlier_done and all(

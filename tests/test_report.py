@@ -145,3 +145,34 @@ class ReportTest(KitCase):
         self.assertIn("check.integration", self.cli("waiver", "list", item)[1])
         self.assertIn("waivers: 1", self.cli("item", "summary", item)[1])
         self.assertEqual(state.load(self.item_dir())["waivers"][0]["scope"], "U1")
+
+    # R42 (Task 9 deferred line)
+    def test_resume_info_sees_a_design_changed_after_approval(self):
+        item = self.ready_item()
+        self.assertEqual(self.cli("resume-info", item)[1].strip(), "next: U1 start")
+        path = self.item_dir() / "design.md"
+        approved = path.read_text(encoding="utf-8")
+        path.write_text(approved + "\n수정\n", encoding="utf-8")
+        self.assertEqual(self.cli("resume-info", item)[1].strip(),
+                         "next: design (changed after approval)")
+        path.unlink()
+        self.assertEqual(self.cli("resume-info", item)[1].strip(),
+                         "next: design (changed after approval)")
+        path.write_text(approved, encoding="utf-8")
+        self.assertEqual(self.cli("resume-info", item)[1].strip(), "next: U1 start")
+
+    # R40 (Task 4 and Task 9 deferred lines)
+    def test_report_check_skips_fenced_blocks(self):
+        item = self.ready_item()
+        path = f".geon-kit/items/{item}/report.md"
+        self.write(path, REPORT.replace("## 대응 방안\n\n", "```markdown\n## 대응 방안\n```\n\n"))
+        code, _, err = self.cli("item", "report-check", item)
+        self.assertEqual(code, 1)
+        self.assertIn("report.md: missing '## 대응 방안'", err)
+        self.write(path, REPORT.replace("결과: 완료\n", "~~~\n결과: 완료\n~~~\n"))
+        code, _, err = self.cli("item", "report-check", item)
+        self.assertEqual(code, 1)
+        self.assertIn("report.md: result line must be", err)
+        self.write(path, REPORT.replace("## 한 일\n\n", "## 한 일\n\n````\n## 다음\n```\n````\n\n"))
+        code, _, err = self.cli("item", "report-check", item)
+        self.assertEqual(code, 0, err)

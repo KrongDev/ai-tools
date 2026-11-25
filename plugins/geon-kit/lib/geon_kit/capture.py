@@ -13,12 +13,16 @@ from . import GeonKitError, gitutil, paths, profile, state
 TAIL_LINES = 15
 
 
-def run(command: list[str], out: Path, cwd: Path) -> int:
-    """Run command, streaming stdout+stderr into `out`, then append EXIT_CODE=<n>."""
+def run(command: list[str], out: Path, cwd: Path, header: str = "") -> int:
+    """Run command, streaming stdout+stderr into `out` (after `header`, if any), then
+    append EXIT_CODE=<n>."""
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     argv = ["/bin/sh", "-c", command[0]] if len(command) == 1 else list(command)
     with out.open("wb") as handle:
+        if header:
+            handle.write((header + "\n").encode("utf-8"))
+            handle.flush()
         try:
             done = subprocess.Popen(argv, cwd=str(cwd), stdout=handle, stderr=subprocess.STDOUT)
             raw = done.wait()
@@ -50,15 +54,31 @@ def _capture(args) -> int:
     command = list(args.command)
     if command[:1] == ["--"]:
         command = command[1:]
-    if not command:
-        raise GeonKitError("capture needs a command after --", 2)
     out = Path(args.out)
-    code = run(command, out, Path(args.cwd) if args.cwd else args.repo)
+    if args.check is not None:
+        if command:
+            raise GeonKitError("--check and a command after -- cannot be used together", 2)
+        line, cwd = _check_command(args)
+        code = run([line], out, cwd, header="$ " + line)
+    else:
+        if not command:
+            raise GeonKitError("capture needs a command after --", 2)
+        code = run(command, out, Path(args.cwd) if args.cwd else args.repo)
     shown = tail(out)
     if shown:
         print(shown)
     print("EXIT_CODE=%d" % code)
     return code
+
+
+def _check_command(args) -> tuple[str, Path]:
+    """`check.<name>` from the profile, and where to run it: `--cwd`, else the top level
+    of `--repo`. The command is run whole by /bin/sh -c, as `baseline run` does."""
+    meta = profile.load(Path(args.cwd) if args.cwd else args.repo)
+    line = meta.get("check." + args.check, "").strip()
+    if not line:
+        raise GeonKitError("check.%s is not set" % args.check)
+    return line, Path(args.cwd) if args.cwd else gitutil.toplevel(args.repo)
 
 
 def _find_reusable(project: Path, item_id: str, sha: str):
@@ -111,6 +131,8 @@ def _baseline_run(args) -> int:
 
 def register(subparsers) -> None:
     p = subparsers.add_parser("capture", help="run a command and record its output")
+    p.add_argument("--check", metavar="NAME",
+                   help="run check.NAME from the project profile (instead of -- CMD)")
     p.add_argument("--out", required=True)
     p.add_argument("--cwd")
     p.add_argument("command", nargs=argparse.REMAINDER)

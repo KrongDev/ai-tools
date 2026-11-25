@@ -23,8 +23,8 @@ class BriefTest(KitCase):
         self.assertIn(str(path.parent / "impl.md"), text)
         headings = [line for line in text.splitlines() if line.startswith("## ")]
         self.assertEqual(headings, ["## Where to work", "## Scope", "## This unit",
-                                    "## Plan for this unit", "## Guards", "## Checks",
-                                    "## Records", "## Rules"])
+                                    "## Plan for this unit", "## Answers", "## Guards",
+                                    "## Checks", "## Records", "## Rules"])
 
     def test_brief_without_profile_or_guards(self):
         item = self.ready_item()
@@ -73,7 +73,42 @@ class BriefTest(KitCase):
         self._brief(item)
         self.assertTrue(path.read_text(encoding="utf-8").startswith("# Brief"))
 
-    def _brief(self, item):
-        code, _, err = self.cli("unit", "brief", item, "U1")
+    def _brief(self, item, unit="U1"):
+        code, _, err = self.cli("unit", "brief", item, unit)
         self.assertEqual(code, 0, err)
-        return (self.item_dir() / "units" / "U1" / "brief.md").read_text(encoding="utf-8")
+        return (self.item_dir() / "units" / unit / "brief.md").read_text(encoding="utf-8")
+
+    # R24 (BI5): the user's answers bind every agent of the unit
+    def test_answers_are_recorded_and_reach_the_brief(self):
+        item = self.ready_item(units=("U1", "U2"))
+        self.assertIn("## Answers\n\n(none)\n", self._brief(item))
+        code, out, err = self.cli("unit", "answer", item, "U1", "--question", "빈 입력이면?",
+                                  "--answer", "오류 문구 `빈 입력`을 내고 1로 끝낸다")
+        self.assertEqual((code, out.strip()), (0, "answers: 1"), err)
+        answers = self.item_dir() / "units" / "U1" / "answers.md"
+        self.assertEqual(answers.read_text(encoding="utf-8"),
+                         "- Q: 빈 입력이면?\n  A: 오류 문구 `빈 입력`을 내고 1로 끝낸다\n")
+        self.assertIn("- 2026-11-24T10:00:00 U1 answered: 빈 입력이면? — 오류 문구 `빈 입력`을 "
+                      "내고 1로 끝낸다", (self.item_dir() / "ledger.md").read_text(encoding="utf-8"))
+        code, out, _ = self.cli("unit", "answer", item, "U1", "--question", "둘째\n질문",
+                                "--answer", "둘째 답")
+        self.assertEqual((code, out.strip()), (0, "answers: 2"))
+        section = self._brief(item).split("\n## Answers\n\n", 1)[1].split("\n\n## ", 1)[0]
+        self.assertEqual(section, "- Q: 빈 입력이면?\n  A: 오류 문구 `빈 입력`을 내고 1로 끝낸다\n"
+                                  "- Q: 둘째\n    질문\n  A: 둘째 답")
+        self.assertIn("U1 answered: 둘째 질문 — 둘째 답",
+                      (self.item_dir() / "ledger.md").read_text(encoding="utf-8"))
+        self.assertIn("## Answers\n\n(none)\n", self._brief(item, "U2"))
+        self.assert_refused(("unit", "answer", item, "U9", "--question", "q", "--answer", "a"), 1,
+                            "unknown unit: U9")
+        self.assert_refused(("unit", "answer", item, "U1", "--question", " ", "--answer", "a"), 2,
+                            "--question and --answer must not be empty")
+
+    # A-M2 / BM14
+    def test_where_to_work_names_a_worktree_units_own_branch(self):
+        item = self.ready_item(units=("U1", "U2"), batches=[["U1", "U2"]])
+        self.assertEqual(self.cli("unit", "start", item, "U2", "--worktree")[0], 0)
+        wt = self.repo / ".geon-kit" / "worktrees" / f"{item}-U2"
+        self.assertIn(f"- Directory: {wt}\n- Branch: geon-kit/{item}-U2\n", self._brief(item, "U2"))
+        self.assertEqual(self.cli("unit", "start", item, "U1")[0], 0)
+        self.assertIn(f"- Directory: {self.repo}\n- Branch: work\n", self._brief(item))

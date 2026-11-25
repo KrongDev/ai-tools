@@ -78,6 +78,22 @@ class KitCase(unittest.TestCase):
     def item_dir(self, item_id="W001"):
         return self.repo / ".geon-kit" / "items" / item_id
 
+    def record_bytes(self, item_id="W001"):
+        """state.json and ledger.md of an item as bytes (None for a missing file)."""
+        folder = self.item_dir(item_id)
+        return tuple((folder / name).read_bytes() if (folder / name).is_file() else None
+                     for name in ("state.json", "ledger.md"))
+
+    def assert_refused(self, args, code, text, item_id="W001", repo=None):
+        """The command exits `code` with `text` on stderr and leaves the item's
+        state.json and ledger.md byte-identical."""
+        before = self.record_bytes(item_id)
+        got, out, err = self.cli(*args, repo=repo)
+        self.assertEqual(got, code, "%s: %s" % (" ".join(args), err))
+        self.assertIn(text, err)
+        self.assertEqual(self.record_bytes(item_id), before, " ".join(args))
+        return out, err
+
     def ready_item(self, units=("U1",), batches=None, title="작업", repo=None):
         """Card + project space + approved design + checked plan."""
         item_id = self.cli("item", "new", "--title", title)[1].split()[-1]

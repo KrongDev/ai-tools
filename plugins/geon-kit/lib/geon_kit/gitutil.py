@@ -38,12 +38,27 @@ def is_clean(cwd: Path) -> bool:
     return git(["status", "--porcelain"], cwd) == ""
 
 
+def porcelain(cwd: Path) -> list[str]:
+    """`git status --porcelain` entries (`M README.md`, `?? new.txt`), names unquoted."""
+    out = git(["-c", "core.quotePath=false", "status", "--porcelain"], cwd)
+    return [line.strip() for line in out.splitlines() if line.strip()]
+
+
 def fingerprint(cwd: Path) -> str:
-    """Tree hash of the whole working tree, untracked files included, ignored files excluded."""
+    """Tree hash of the whole working tree, untracked files included, ignored files excluded.
+
+    The temporary index starts as a copy of the real one, so `add -A` rehashes only
+    the files whose stat data changed; the tree is the one `git add -A` would stage.
+    """
     scratch = tempfile.mkdtemp(prefix="geon-kit-index-")
     try:
-        env = dict(os.environ, GIT_INDEX_FILE=os.path.join(scratch, "index"))
-        git(["read-tree", "HEAD"], cwd, env=env)
+        index = os.path.join(scratch, "index")
+        env = dict(os.environ, GIT_INDEX_FILE=index)
+        real = Path(cwd) / git(["rev-parse", "--git-path", "index"], cwd)
+        if real.is_file():
+            shutil.copyfile(str(real), index)
+        else:
+            git(["read-tree", "HEAD"], cwd, env=env)
         git(["add", "-A"], cwd, env=env)
         return git(["write-tree"], cwd, env=env)
     finally:
