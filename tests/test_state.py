@@ -405,3 +405,23 @@ class StateTest(KitCase):
         self.git("add", "-f", "keep.log")
         self.assertNotEqual(fresh(self.repo), self.git("write-tree"))
         self.assertEqual(gitutil.fingerprint(self.repo), self.git("write-tree"))
+
+    # R47: a blocked unit does not resume in a shared work tree where another unit is in
+    # flight, also when that unit's change makes the tree look like the blocked unit's own
+    def test_unblock_refuses_while_another_unit_is_in_flight_in_its_tree(self):
+        item = self.ready_item()
+        self.cli("unit", "start", item, "U1")
+        self.cli("unit", "block", item, "U1", "--reason", "질문")
+        note = self.write("note.md", "통합 실패\n", cwd=self.tmp)
+        self.cli("unit", "add", item, "--title", "통합 수정", "--note-file", str(note))
+        self.assertEqual(self.cli("unit", "start", item, "U2")[0], 0)
+        in_flight = f"{item}-U2 (FIXING) is in flight in this work tree"
+        self.assert_refused(("unit", "unblock", item, "U1", "--to", "IMPLEMENTING"), 3, in_flight)
+        self.write("src/fix.txt", "fix\n")
+        self.assert_refused(("unit", "unblock", item, "U1", "--to", "IMPLEMENTING"), 3, in_flight)
+        self.write(f".geon-kit/items/{item}/units/U2/fix-1.md", "# 조치\n")
+        self.assertEqual(self.cli("unit", "fixed", item, "U2")[0], 0)
+        self.assertEqual(self.verdict(item, "U2", "PASS")[0], 0)
+        self.assertEqual(self.cli("unit", "commit", item, "U2", "-m", "fix: 통합")[0], 0)
+        code, _, err = self.cli("unit", "unblock", item, "U1", "--to", "IMPLEMENTING")
+        self.assertEqual(code, 0, err)

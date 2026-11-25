@@ -116,9 +116,9 @@ def transition(item_dir: Path, unit_id: str, to: str, note: str = "", **fields) 
 
 # ---- commands ----
 
-def _require_no_unit_in_flight(top: Path) -> None:
+def _require_no_unit_in_flight(top: Path, exclude: Optional[tuple] = None) -> None:
     from . import gate
-    gate.require_no_unit_in_flight(top)
+    gate.require_no_unit_in_flight(top, exclude)
 
 
 def _init(args) -> int:
@@ -344,6 +344,8 @@ def _unblock(args) -> int:
         expect(args.unit, record, {"BLOCKED"}, args.to)
         if record.get("parked"):
             raise GeonKitError("%s is parked; unpark it first" % args.unit)
+        if record["location"] and not record["worktree"]:
+            _require_no_unit_in_flight(Path(record["location"]), exclude=(data["id"], args.unit))
         fields = {"block_reason": None}
         note = ""
         if args.reset_rounds:

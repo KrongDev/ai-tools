@@ -635,3 +635,33 @@ class GateTest(KitCase):
         self.cli("unit", "block", item, "U2", "--reason", "r")
         self.assertEqual(self.cli("unit", "unpark", item, "U1")[0], 0)
         self.assertEqual((self.repo / "src" / "a.txt").read_text(encoding="utf-8"), "one\n")
+
+    # R47: integration does not move the work branch under a unit in flight there
+    def test_integrate_refuses_while_a_unit_is_in_flight_in_the_work_branch_tree(self):
+        item = self.ready_item(units=("U1", "U2"), batches=[["U1", "U2"]])
+        trees = {}
+        for unit, name in (("U1", "src/b.txt"), ("U2", "src/c.txt")):
+            self.assertEqual(self.cli("unit", "start", item, unit, "--worktree")[0], 0)
+            trees[unit] = self.repo / ".geon-kit" / "worktrees" / f"{item}-{unit}"
+            self.write(name, unit + "\n", cwd=trees[unit])
+            self.write(f".geon-kit/items/{item}/units/{unit}/impl.md", "# 구현 보고\n")
+            self.cli("unit", "submit", item, unit)
+            self.assertEqual(self.verdict(item, unit, "PASS")[0], 0)
+            self.assertEqual(self.cli("unit", "commit", item, unit, "-m", f"feat: {unit}")[0], 0)
+        self.assertEqual(self.cli("unit", "integrate", item, "U1")[0], 0)
+        note = self.write("note.md", "통합 테스트 실패\n", cwd=self.tmp)
+        self.cli("unit", "add", item, "--title", "통합 수정", "--note-file", str(note))
+        self.assertEqual(self.cli("unit", "start", item, "U3")[0], 0)
+        work = self.git("rev-parse", "work")
+        in_flight = f"{item}-U3 (FIXING) is in flight in this work tree"
+        self.assert_refused(("unit", "integrate", item, "U2"), 3, in_flight)
+        self.write("src/fix.txt", "fix\n")
+        self.assert_refused(("unit", "integrate", item, "U2"), 3, in_flight)
+        self.assertEqual(self.git("rev-parse", "work"), work)
+        self.assertTrue(trees["U2"].exists())
+        self.write(f".geon-kit/items/{item}/units/U3/fix-1.md", "# 조치\n")
+        self.assertEqual(self.cli("unit", "fixed", item, "U3")[0], 0)
+        self.assertEqual(self.verdict(item, "U3", "PASS")[0], 0)
+        self.assertEqual(self.cli("unit", "commit", item, "U3", "-m", "fix: 통합")[0], 0)
+        code, _, err = self.cli("unit", "integrate", item, "U2")
+        self.assertEqual(code, 0, err)

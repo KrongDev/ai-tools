@@ -49,8 +49,9 @@ def holds_tree(record: dict) -> bool:
     return location.is_dir() and not gitutil.is_clean(location)
 
 
-def blocking_unit(toplevel: Path) -> Optional[tuple]:
-    """(item, unit, status) of a unit that must finish before this work tree may commit.
+def blocking_unit(toplevel: Path, exclude: Optional[tuple] = None) -> Optional[tuple]:
+    """(item, unit, status) of a unit that must finish before this work tree may commit;
+    `exclude` (item, unit) is never named, so a unit can ask about the others.
 
     None outside a repository or without a project space. An item record that cannot be
     read raises, so that the hook asks instead of letting a commit through.
@@ -72,15 +73,15 @@ def blocking_unit(toplevel: Path) -> Optional[tuple]:
         except Exception as exc:  # unreadable, not JSON, or not a state record
             raise GeonKitError("cannot read %s: %s" % (state_file, exc), 3)
         for unit_id, unit in here:
-            if holds_tree(unit):
+            if (item_id, unit_id) != exclude and holds_tree(unit):
                 return (item_id, unit_id, unit["status"])
     return None
 
 
-def require_no_unit_in_flight(top: Path) -> None:
+def require_no_unit_in_flight(top: Path, exclude: Optional[tuple] = None) -> None:
     """One unit at a time in a shared work tree: its single commit must hold only its
     own change."""
-    found = blocking_unit(top)
+    found = blocking_unit(top, exclude)
     if found:
         raise GeonKitError("%s-%s (%s) is in flight in this work tree" % found, 3)
 
@@ -269,6 +270,8 @@ def integrate(args) -> int:
             target = _worktree_holding(data["branch"], main_root)
             if target is None:
                 raise GeonKitError("work branch %s is not checked out" % data["branch"], 3)
+            # The pick moves the work branch: never under a unit in flight in that tree.
+            require_no_unit_in_flight(target)
             if not gitutil.is_clean(target):
                 raise GeonKitError("work branch tree is dirty", 3)
             done = _run(["cherry-pick", record["commit"]], target)
