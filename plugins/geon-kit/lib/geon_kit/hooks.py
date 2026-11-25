@@ -2,18 +2,24 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 from typing import Optional
 
-from . import gate, gitutil, limits, mdfront, paths, profile, report, shellparse, errors
+from . import gate, gitutil, limits, mdfront, paths, profile, report, shellparse, state, errors
 
 SKILL = Path(__file__).resolve().parents[2] / "skills" / "working-rules" / "SKILL.md"
 FALLBACK_RULES = "# geon-kit working rules"
+DISCARD_LIST_MAX = 20
+KIND_NAMES = {"commits": "커밋", "pushes": "push", "waivers": "예외 허용(waiver add)",
+              "discards": "단위 버리기(unit discard)",
+              "resets": "조치 횟수 초기화(unit unblock --reset-rounds)"}
 
 
 def _emit(payload: dict) -> None:
-    sys.stdout.write(json.dumps(payload, ensure_ascii=False))
+    # ASCII-only JSON, so the Korean reasons survive any locale of the hook process.
+    sys.stdout.write(json.dumps(payload))
 
 
 def _decide(decision: str, reason: str) -> None:
@@ -24,49 +30,189 @@ def _decide(decision: str, reason: str) -> None:
 
 def _read_input() -> Optional[dict]:
     try:
-        data = json.loads(sys.stdin.read())
+        stream = getattr(sys.stdin, "buffer", None)  # bytes: the input is UTF-8 whatever the locale
+        data = json.loads(stream.read() if stream is not None else sys.stdin.read())
     except Exception:
         return None
     return data if isinstance(data, dict) else None
 
 
-def _commit_dir(hint: Optional[str], cwd: Path) -> Path:
-    if hint:
-        candidate = cwd / os.path.expanduser(hint)
-        if candidate.is_dir():
-            return candidate
-    return cwd
+def _unresolvable(hint: Optional[str]) -> bool:
+    """A folder hint that still holds a variable or a command substitution."""
+    return hint is not None and ("$" in hint or "`" in hint)
+
+
+def _folder(hint: Optional[str], cwd: Path) -> Optional[Path]:
+    """The folder a command runs in: `hint` (from `cd`, `-C`, `--repo`) taken from the
+    session's `cwd`; None when the hint cannot be resolved."""
+    if hint is None:
+        return cwd
+    if _unresolvable(hint):
+        return None
+    return Path(os.path.normpath(os.path.join(str(cwd), os.path.expanduser(hint))))
+
+
+# ---- commits ----
+
+def _deny_reason(item: str, unit: str, status: str) -> str:
+    if status == "PASSED":
+        return ("진행 중인 단위 %s-%s(PASSED)가 있는 작업 트리입니다. 직접 커밋하지 말고 "
+                "'geon-kit unit commit %s %s -m …'을 쓰세요." % (item, unit, item, unit))
+    if status == "BLOCKED":
+        return ("막힌 단위 %s-%s(BLOCKED)의 변경이 이 작업 트리에 남아 있습니다. 직접 커밋하지 말고 "
+                "사용자에게 알리세요. 이어서 할지, 치워 둘지(park), 버릴지(discard)는 사용자가 "
+                "정합니다." % (item, unit))
+    return ("진행 중인 단위 %s-%s(%s)가 있는 작업 트리입니다. 이 단위는 아직 QA를 통과하지 "
+            "않았으므로 통과할 때까지 이 작업 트리에서는 아무것도 커밋할 수 없습니다. 직접 커밋하지 "
+            "말고 사용자에게 알리세요." % (item, unit, status))
 
 
 def _blocked_commit(hints: list, cwd: Path) -> Optional[str]:
-    for hint in hints:
+    """The deny reason when the session's work tree, or a tree a commit names, has a
+    unit that must finish first."""
+    tops = []
+    for hint in [None] + list(hints):
+        folder = _folder(hint, cwd)
+        if folder is None or not folder.is_dir():
+            continue
         try:
-            top = gitutil.toplevel(_commit_dir(hint, cwd))
+            top = gitutil.toplevel(folder)
         except Exception:
             continue
+        if top in tops:
+            continue
+        tops.append(top)
         found = gate.blocking_unit(top)
         if found:
-            item, unit, status = found
-            return ("진행 중인 단위 %s-%s(%s)가 있는 작업 트리입니다. 직접 커밋하지 말고 "
-                    "'geon-kit unit commit %s %s -m …'을 쓰세요." % (item, unit, status, item, unit))
+            return _deny_reason(*found)
     return None
 
 
-def _push_reason(cwd: Path) -> str:
+def _unknown_tree_reason(hints: list) -> Optional[str]:
+    unknown = [hint for hint in hints if _unresolvable(hint)]
+    if not unknown:
+        return None
+    return ("커밋이 실행될 작업 트리를 알 수 없습니다(%s). 진행 중인 단위가 있는 작업 트리라면 "
+            "직접 커밋할 수 없으니, 어느 작업 트리인지 확인한 뒤에만 승인하세요." % ", ".join(unknown))
+
+
+# ---- pushes ----
+
+def _branch(folder: Optional[Path]) -> str:
     try:
-        branch = gitutil.current_branch(cwd)
+        return gitutil.current_branch(folder) if folder is not None else ""
     except Exception:
-        branch = ""
-    reason = ("원격으로 내보내는 명령입니다 (브랜치: %s). push는 사용자의 지시가 있을 때만 합니다."
-              % (branch or "?"))
-    if branch:
-        try:
-            protected = profile.protected(cwd)
-        except Exception:
-            protected = ["main", "master"]
-        if branch in protected:
-            reason += " 경고: 보호 브랜치입니다."
-    return reason
+        return ""
+
+
+def _protected(folder: Optional[Path]) -> list:
+    try:
+        return profile.protected(folder)
+    except Exception:
+        return ["main", "master"]
+
+
+def _push_reason(pushes: list, cwd: Path) -> str:
+    """Names every branch the pushes write to; warns when one is protected, or when
+    one cannot be named (it may be protected)."""
+    labels, names, warn = [], [], False
+    for push in pushes:
+        folder = _folder(push["dir"], cwd)
+        if push["tool"] == "gh":
+            labels.append("gh %s, " % " ".join(push["args"][:2]))
+            targets = ["HEAD"]
+        elif push["args"] is None:
+            targets = ["?"]
+        else:
+            targets = shellparse.push_targets(push["args"])
+        protected = _protected(folder)
+        for target in targets:
+            if target == "HEAD":
+                target = _branch(folder) or "?"
+            if target in protected or target in ("--all", "--mirror", "?") \
+                    or _unresolvable(target):
+                warn = True
+            if target not in names:
+                names.append(target)
+    reason = ("원격으로 내보내는 명령입니다 (%s브랜치: %s). push는 사용자의 지시가 있을 때만 합니다."
+              % ("".join(labels), ", ".join(names)))
+    return reason + (" 경고: 보호 브랜치입니다." if warn else "")
+
+
+# ---- approvals ----
+
+def _waiver_reason(waivers: list) -> str:
+    return "예외 허용은 사용자만 할 수 있습니다: " + "; ".join(
+        "%s — %s" % (w["target"] or w["item"], w["reason"]) for w in waivers)
+
+
+def _porcelain(folder: Path) -> list:
+    done = subprocess.run(["git", "-c", "core.quotePath=false", "status", "--porcelain"],
+                          cwd=str(folder), capture_output=True, text=True, encoding="utf-8")
+    if done.returncode != 0:
+        raise RuntimeError(done.stderr.strip())
+    return [line.strip() for line in done.stdout.splitlines() if line.strip()]
+
+
+def _discard_detail(entry: dict, cwd: Path) -> Optional[str]:
+    """What `unit discard` deletes, from the unit's record (found as the command finds
+    it); None when the record cannot be found."""
+    try:
+        folder = state.find_item_dir(_folder(entry["dir"], cwd), entry["item"])
+        record = state.unit_record(state.load(folder), entry["unit"])
+        if record.get("parked"):
+            return "치워 둔 변경(stash)만 버리고 작업 트리는 건드리지 않습니다"
+        if record.get("worktree"):
+            return "단위의 worktree(%s)와 브랜치(%s)를 지웁니다" % (record["location"],
+                                                              record["branch"])
+        location = Path(record["location"])
+        entries = _porcelain(location)
+        if not entries:
+            return "%s에는 지울 변경이 없습니다" % location
+        shown = ", ".join(entries[:DISCARD_LIST_MAX])
+        if len(entries) > DISCARD_LIST_MAX:
+            shown += " 외 %d개" % (len(entries) - DISCARD_LIST_MAX)
+        return "%s에서 지워지는 것: %s" % (location, shown)
+    except Exception:
+        return None
+
+
+def _discard_reason(discards: list, cwd: Path) -> str:
+    parts = []
+    for entry in discards:
+        detail = _discard_detail(entry, cwd)
+        parts.append("%s %s" % (entry["item"], entry["unit"]) + (" — " + detail if detail else ""))
+    return "막힌 단위의 변경을 버립니다(되돌릴 수 없음): " + "; ".join(parts)
+
+
+def _reset_reason(resets: list) -> str:
+    return ("조치 %d회 한도를 다시 엽니다(조치 횟수를 0으로 되돌림): %s. 사용자가 다시 시도하기로 "
+            "정했을 때만 승인하세요." % (limits.MAX_FIX_ROUNDS,
+                                    "; ".join("%s %s" % (r["item"], r["unit"]) for r in resets)))
+
+
+def _gated(found: dict) -> bool:
+    return any(found[key] for key in shellparse.GATED)
+
+
+def _ask_reasons(found: dict, cwd: Path) -> list:
+    """Every gated thing in the command, so the user approves all of it at once."""
+    if found["unreadable"]:
+        if not _gated(found):
+            return []
+        kinds = ", ".join(KIND_NAMES[key] for key in shellparse.GATED if found[key])
+        return ["geon-kit이 이 명령을 끝까지 읽지 못했습니다(따옴표, 괄호나 here-document가 닫히지 "
+                "않음). 들어 있을 수 있는 것: %s. 명령을 확인한 뒤에만 승인하세요." % kinds]
+    reasons = [_unknown_tree_reason(found["commits"])]
+    if found["pushes"]:
+        reasons.append(_push_reason(found["pushes"], cwd))
+    if found["waivers"]:
+        reasons.append(_waiver_reason(found["waivers"]))
+    if found["discards"]:
+        reasons.append(_discard_reason(found["discards"], cwd))
+    if found["resets"]:
+        reasons.append(_reset_reason(found["resets"]))
+    return [reason for reason in reasons if reason]
 
 
 def pre_bash(args) -> int:
@@ -83,16 +229,11 @@ def pre_bash(args) -> int:
             if reason:
                 _decide("deny", reason)
                 return 0
-        if found["pushes"]:
-            _decide("ask", _push_reason(cwd))
-        elif found["waivers"]:
-            _decide("ask", "예외 허용은 사용자만 할 수 있습니다: " + "; ".join(
-                "%s — %s" % (w["target"] or w["item"], w["reason"]) for w in found["waivers"]))
-        elif found["discards"]:
-            _decide("ask", "막힌 단위의 변경을 버립니다(되돌릴 수 없음): "
-                    + "; ".join("%s %s" % pair for pair in found["discards"]))
+        reasons = _ask_reasons(found, cwd)
+        if reasons:
+            _decide("ask", "\n".join(reasons))
     except Exception as exc:
-        if found and (found["commits"] or found["pushes"]):
+        if found and _gated(found):
             try:
                 _decide("ask", "geon-kit 게이트 오류: %s" % (getattr(exc, "message", None) or exc))
             except Exception:
@@ -149,7 +290,7 @@ def session_start(args) -> int:
 def register(subparsers) -> None:
     p = subparsers.add_parser("hook", help="hooks run by Claude Code")
     sub = p.add_subparsers(dest="hook_command", metavar="HOOK")
-    sub.add_parser("pre-bash", help="gate raw commits, pushes, waivers, discards").set_defaults(
-        func=pre_bash)
+    sub.add_parser("pre-bash", help="gate raw commits, pushes and the user-only approvals"
+                   ).set_defaults(func=pre_bash)
     sub.add_parser("session-start", help="inject the standing rules").set_defaults(
         func=session_start)

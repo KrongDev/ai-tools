@@ -2,7 +2,7 @@
 # Hand a Bash tool call to the gate only when it could matter.
 input=$(cat)
 case "$input" in
-  *git*|*"gh "*|*geon-kit*) ;;
+  *git*|*"gh "*|*geon-kit*|*waiver*|*discard*|*unblock*) ;;
   *) exit 0 ;;
 esac
 dir=$(cd "$(dirname "$0")" && pwd)

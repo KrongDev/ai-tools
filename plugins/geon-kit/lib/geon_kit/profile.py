@@ -32,9 +32,12 @@ def _split(value: str) -> list[str]:
 
 
 def protected(cwd: Path) -> list[str]:
-    if not path(cwd).is_file():
-        return ["main", "master"]
-    return _split(load(cwd).get("protected_branches", ""))
+    """main, master and the profile's base branch, then the profile's own list."""
+    names = ["main", "master"]
+    if path(cwd).is_file():
+        meta = load(cwd)
+        names += [meta.get("base_branch", "").strip()] + _split(meta.get("protected_branches", ""))
+    return [name for k, name in enumerate(names) if name and name not in names[:k]]
 
 
 def _check(args) -> int:
