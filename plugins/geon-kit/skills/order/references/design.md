@@ -45,8 +45,10 @@ End with one line asking for approval (for example `이 설계로 진행할까�
 
 ### The answer
 
-- Approval (for example `승인`, `진행`, `좋아요`): run `KIT design approve <ID>`; it prints `approved: <hash>`. From now on `design.md` is frozen: any edit to it makes `unit start` refuse with `design.md changed after approval`, and changing the design needs a new approval (see `references/blocked.md`). Go straight on to phase 3 in the same turn.
-- A change request: edit `design.md`, run `KIT design check <ID>` again, show the changed design the same way, and stop again.
+`design approve` is not held by any permission prompt, so this reading of the answer is what keeps the approval the user's.
+
+- Approval is an unconditional yes to the whole design as shown (for example `승인`, `진행`, `좋아요`, `네, 이대로 해 주세요`). First write the user's words into `ledger.md`, verbatim: `- 설계 승인: "<the user's reply>"`. Then run `KIT design approve <ID>`; it prints `approved: <hash>`. From now on `design.md` is frozen: any edit to it makes `unit start` and `unit commit` refuse with `design.md changed after approval` and `resume-info` print `next: design (changed after approval)`, and changing the design needs a new approval (see `references/blocked.md`). Go straight on to phase 3 in the same turn.
+- Anything else is not approval: a yes with a condition or a change (`좋아요, 근데 U2는 빼고`), a change request, a question, or an answer about only part of the design. Change `design.md` as asked (or answer the question), run `KIT design check <ID>` again, show the changed design the same way, and stop again.
 
 ## Phase 3 — Plan
 

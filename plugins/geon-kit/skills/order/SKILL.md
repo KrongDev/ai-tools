@@ -8,7 +8,7 @@ argument-hint: "[W001 | 요청 문장]"
 
 You are the conductor of one ordered work item. You prepare the branch and the baseline, write the design and stop for the user's approval, write the plan, then for every feature unit you dispatch an implementer agent, an independent QA agent and, when QA fails, a fixer agent, and you commit each unit once through the tool. After an integration check you write the report and stop for the user's choice. The agents write all product code and tests. You never edit product code or tests yourself, not even a one-line fix: you write only the records (`design.md`, `plan.md`, `report.md`, notes, `ledger.md` lines) and run commands.
 
-`KIT` below means `python3 "${CLAUDE_PLUGIN_ROOT}/bin/geon-kit"`. If `${CLAUDE_PLUGIN_ROOT}` is not replaced by a real path in this text, the plugin root is the folder two levels above this skill's base directory (the folder that holds `bin/`, `agents/` and `templates/`). Work out the absolute path once and use the same absolute `KIT` in every command and every agent prompt. Write every command out in full with that prefix (`python3 "<absolute plugin root>/bin/geon-kit" …`), never through a shell variable such as `$KIT`: zsh does not split a variable into words, so `$KIT item show W001` fails as one unknown command. Templates are in `${CLAUDE_PLUGIN_ROOT}/templates/`. Run `KIT` from the repository's main work tree unless a step says otherwise.
+`KIT` below means `python3 "${CLAUDE_PLUGIN_ROOT}/bin/geon-kit"`. If `${CLAUDE_PLUGIN_ROOT}` is not replaced by a real path in this text, the plugin root is the folder two levels above this skill's base directory (the folder that holds `bin/`, `agents/` and `templates/`). Work out the absolute path once, then write it literally in every command and every agent prompt: `python3 "<absolute plugin root>/bin/geon-kit" …`. Never hold the prefix or the path in a shell variable (`$KIT …`, `K=…; python3 "$K" …`): zsh does not split a variable into words, so `$KIT item show W001` fails as one unknown command, and the user approves some of these commands at a permission prompt that shows the command text, where a variable hides what will run. Templates are in `${CLAUDE_PLUGIN_ROOT}/templates/`. Run `KIT` from the repository's main work tree unless a step says otherwise.
 
 ## The six phases
 
@@ -23,14 +23,19 @@ Every order goes through all six phases in this order. A small change gets short
 | 5 | Integration check: build and test once on the work branch | `references/execute.md` (last section) | no failure outside the baseline |
 | 6 | Report: `report.md`, summary, user's choice | `references/report.md` | `item report-check` exits 0 and you asked push / 다음 / 마무리 |
 
-Whenever a command exits with code 3, an agent returns `BLOCKED` or `NEEDS_USER`, or a stop condition below holds, open `references/blocked.md`.
+Whenever a `KIT` command other than `capture` exits with code 3, an agent returns `BLOCKED` or `NEEDS_USER`, or a stop condition below holds, open `references/blocked.md`.
 
 ## Choosing the card
 
 Look at the argument you were given:
 
-- A card number such as `W003`: run `KIT item show W003`. The request is under `## 요청`. If its `status:` is `IN_PROGRESS` or `BLOCKED`, this is a resumption: run `KIT resume-info W003` and continue from the `next:` lines (see "Records and resuming").
-- A sentence: run `KIT item new --title "<short Korean title>" --request "<the sentence, verbatim>"`. It prints `id: W001`; that is the card.
+- A card number such as `W003`: run `KIT item show W003`. The request is under `## 요청`. Then, by its header lines, in this order:
+  - `project:` is set and is not this repository's main work tree (the first path `git worktree list` prints): the card's work lives in that repository. Stop and tell the user which repository it belongs to; it is carried out or resumed there. (`item init` would refuse it: `W003 belongs to <path>`.)
+  - `status: DONE` or `DROPPED`: the card is closed and is not started again. Tell the user and stop. A dropped card can be reopened with `/geon-kit:tasks` (it goes back to `TODO`) and then ordered.
+  - `status: IN_PROGRESS` or `BLOCKED`: this is a resumption. For `BLOCKED`, run `KIT item status W003 IN_PROGRESS` first, because only an `IN_PROGRESS` card can be closed as `DONE` later. Then run `KIT resume-info W003` and continue from the `next:` lines (see "Records and resuming").
+  - `status: TODO` or `ORDERED`: this is the card; go on below.
+- A sentence: run `KIT item new --title "<short Korean title>" --request "<the sentence, verbatim>"`. When the request has several lines, or holds `"`, `$`, `` ` `` or `\` that the shell would change, write it verbatim to a temporary file and pass `--request-file <file>` instead of `--request`. It prints `id: W001`; that is the card.
+- The user has just answered yes to `주문으로 진행할까요?`: the request is the user's message that question was about. Create the card from that message, word for word, as for a sentence (`--request-file` for several lines).
 - Nothing: run `KIT item list`, show the list to the user, ask which card to carry out, and stop.
 
 Then go to phase 1.
@@ -59,7 +64,9 @@ Everywhere else you do not stop and you do not ask. Between phases, between unit
 
 ## Exit codes
 
-`KIT` exits 0 on success, 1 when it refuses (one line on stderr says why, and a refused command changed nothing), 2 on a usage error, and 3 when a person has to decide. On exit 1 or 2, read the message, correct your command or your record, and run it again. On exit 3, open `references/blocked.md` and handle the situation there; never work around it.
+`KIT` exits 0 on success, 1 when it refuses (one line on stderr says why, and a refused command changed nothing), 2 on a usage error, and 3 when a person has to decide. On exit 1 or 2, read the message: the step you are in names the refusals it expects and what each one means; for any other, correct your command or your record and run it again. On exit 3, open `references/blocked.md` and handle the situation there; never work around it.
+
+`KIT capture` is the exception: it exits with the exit code of the check it ran (also the last line of its output, `EXIT_CODE=<n>`), so a 1, 2 or 3 from it is the check's result, read from the output, not a refusal, a usage error or a stop.
 
 ## Dispatching the agents
 
@@ -69,7 +76,7 @@ You dispatch three agents with the Agent tool, yourself and directly (they never
 - `geon-kit:qa` verifies one unit independently and writes a `PASS` or `FAIL` verdict.
 - `geon-kit:fixer` resolves QA's findings and classifies each cause.
 
-A prompt carries only identifiers and paths, one per line: `KIT: <the absolute KIT prefix>`, `Item: W001`, `Unit: U1`, `Brief: <absolute path of brief.md>`, and for QA `Attempt: <n>`, for the fixer `Round: <r>` and `QA: <absolute path of qa.md>`. Never paste the design, the plan or the brief into a prompt: the brief file is the single source of the requirements, and a pasted copy goes stale.
+A prompt carries only identifiers and paths, one per line: `KIT: <the absolute KIT prefix>`, `Item: W001`, `Unit: U1`, `Brief: <absolute path of brief.md>`, and for QA `Attempt: <n>`, for the fixer `Round: <r>` and `QA: <absolute path of qa.md>` (or of the note that takes its place). Never paste the design, the plan or the brief into a prompt: the brief file is the single source of the requirements, and a pasted copy goes stale. An answer to an agent's question is recorded with `KIT unit answer` and reaches every agent of that unit through the brief's `## Answers` (`references/blocked.md`, "The implementer asks or is blocked"); a `Note:` line in a prompt is context only.
 
 Every agent ends with a few fixed lines (`STATUS:` or `VERDICT:` first). Read those lines, then open the record they point to (`impl.md`, the last `## Attempt` of `qa.md`, `fix-<r>.md`) and confirm it says the same before you run the next command. The record decides, not the message.
 

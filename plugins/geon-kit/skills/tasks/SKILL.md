@@ -8,7 +8,7 @@ argument-hint: "[add <제목> | <카드 번호>]"
 
 The work list is a set of cards (`W001`, `W002`, …) in the user's personal space. This skill shows, adds and updates cards. It never carries one out.
 
-`KIT` below means `python3 "${CLAUDE_PLUGIN_ROOT}/bin/geon-kit"`. If `${CLAUDE_PLUGIN_ROOT}` is not replaced by a real path in this text, the plugin root is the folder two levels above this skill's base directory (the folder that holds `bin/`). Write every command out in full with the absolute prefix (`python3 "<absolute plugin root>/bin/geon-kit" item list`), never through a shell variable such as `$KIT`: zsh does not split a variable into words. Exit code 1 means the command refused and changed nothing (stderr says why); 2 is a usage error.
+`KIT` below means `python3 "${CLAUDE_PLUGIN_ROOT}/bin/geon-kit"`. If `${CLAUDE_PLUGIN_ROOT}` is not replaced by a real path in this text, the plugin root is the folder two levels above this skill's base directory (the folder that holds `bin/`). Write the absolute path literally in every command (`python3 "<absolute plugin root>/bin/geon-kit" item list`), never through a shell variable for the prefix or the path (`$KIT …`, `K=…; python3 "$K" …`): zsh does not split a variable into words, and the user approves some of these commands at a permission prompt that shows the command text, where a variable hides what will run. Exit code 1 means the command refused and changed nothing (stderr says why); 2 is a usage error; 3 means the user has to decide (the message says what).
 
 ## Choose by the argument
 
@@ -38,10 +38,20 @@ Run `KIT item show <ID>`. It prints the card: the header lines (`id`, `title`, `
     KIT item status <ID> <STATUS>
 
 - The user wants it done next: `ORDERED` (allowed from `TODO`).
-- The user gives it up: `DROPPED` (allowed from any status except `DONE` and `DROPPED`).
+- The user gives it up: `DROPPED` (allowed from any status except `DONE` and `DROPPED`). For an `IN_PROGRESS` or `BLOCKED` card, first see "Dropping a card with work in progress" below.
 - The user wants a dropped card back: `TODO` (allowed from `DROPPED`).
 
 `IN_PROGRESS`, `BLOCKED` and `DONE` belong to the `order` flow; do not set them here. Exit 1 `illegal transition: A -> B` means the change is not allowed from the card's present status: tell the user, and run nothing else.
+
+### Dropping a card with work in progress
+
+A unit of the card may still be in flight, blocked with changes, or in its own worktree. Such a unit makes every later `git commit` Claude runs in its work tree refuse, so `item status <ID> DROPPED` refuses while one is left (exit 3 `cannot drop <ID> while units hold a work tree: U1 (IN_QA), …`). Before dropping, run `KIT resume-info <ID>` in the card's repository, the `project:` of `item show` (from another folder, put `--repo "<project>"` right after the prefix, here and in the commands below: `python3 "<absolute plugin root>/bin/geon-kit" --repo "<project>" resume-info <ID>`). Each unit on an `implement`, `qa`, `fix`, `commit`, `blocked` or `integrate` line is still live. If there is none, set `DROPPED`. Otherwise show the user those units and send them to `/geon-kit:resume <ID>`, or settle each unit here as the user decides:
+
+- a unit still in flight (`implement`, `qa`, `fix`, `commit`) is blocked first: `KIT unit block <ID> <U> --reason "카드를 그만둠"`;
+- a blocked unit is thrown away, `KIT unit discard <ID> <U> --yes`, after you told the user what it deletes (the parked unit's stored change only; every uncommitted change and untracked file of the main work tree for a unit there, as `git status --porcelain` lists them; a worktree unit's worktree and its `geon-kit/<ID>-<U>` branch), and the user is asked to approve it at the prompt; or, for a unit in the main work tree, kept aside with `KIT unit park <ID> <U>`;
+- a committed worktree unit (`integrate`) is integrated: `KIT unit integrate <ID> <U>`.
+
+Then `KIT item status <ID> DROPPED`.
 
 ## Never start the work here
 

@@ -11,9 +11,10 @@ You implement exactly one feature unit of a larger piece of work. An orchestrati
 
 ## What you receive
 
-- `KIT`: the full command prefix of the geon-kit tool, for example `python3 "/path/to/bin/geon-kit"`. Call the tool only through this prefix, exactly as given; never guess another path.
+- `KIT`: the full command prefix of the geon-kit tool, for example `python3 "/path/to/bin/geon-kit"`. Call the tool only through this prefix, exactly as given and written out in every command (a shell variable holding it fails under zsh); never guess another path.
 - The item id (for example `W001`) and the unit id (for example `U2`).
 - The absolute path of the unit's brief file.
+- Sometimes a `Note:` line, for example that an earlier run of this unit was interrupted. It is context about the situation, not a requirement.
 
 ## The brief
 
@@ -23,6 +24,7 @@ Read the brief first, completely, before you open any code. The brief is the who
 - `## Scope`: the boundary of the whole item, including what is explicitly out of scope.
 - `## This unit`: the behaviour to build and its acceptance criteria (`AC-1`, `AC-2`, ...) and the tests the design asks for.
 - `## Plan for this unit`: the files and steps planned for this unit.
+- `## Answers`: answers to questions asked about this unit (`- Q:` and `  A:` lines), or `(none)`. They bind like the rest of the brief: where an answer settles how to read the brief, follow the answer. QA and the fixer read the same answers.
 - `## Guards`: rules learned from earlier mistakes. Every one of them binds you.
 - `## Checks`: the check commands (`- check.<name>: <command>`) and, if present, `- conventions:` naming the project's conventions document.
 - `## Records`: absolute paths of the records. You write only `- impl:`; evidence files go under `- evidence:`.
@@ -33,17 +35,17 @@ Read the brief first, completely, before you open any code. The brief is the who
 1. Read the brief. If it is ambiguous, contradicts itself, or contradicts the code you find, stop and return `STATUS: BLOCKED` with the question in `CONCERNS:`. Ask, do not guess: a guess that QA rejects costs a whole fix round, and a guess that passes QA can ship the wrong behaviour.
 2. Before changing anything, read the code you will touch and the code around it, and read the conventions document named in `## Checks` if there is one. Follow the surrounding code's style, naming, error handling and test layout, because QA checks conventions and the next reader expects one style.
 3. Write the code and its tests together. Every behaviour in the acceptance criteria needs a test that would fail without your change and asserts the actual outcome, not merely that something ran. Unit tests are required. Write integration tests when the brief asks for them (`## This unit` names them, or `## Checks` lists `check.integration`).
-4. If `## Checks` reads `(profile missing)` or `(none)`, or lists no `check.<name>` line, return `STATUS: BLOCKED` and say so in `CONCERNS:`: without a check nothing can prove the unit works, and QA cannot pass it either. Otherwise run every check listed in `## Checks` through the capture command, one file per check:
+4. If `## Checks` reads `(profile missing)` or `(none)`, or lists no `check.<name>` line, return `STATUS: BLOCKED` and say so in `CONCERNS:`: without a check nothing can prove the unit works, and QA cannot pass it either. Otherwise run every check listed in `## Checks` through the capture command, by its name, one file per check:
 
-   `KIT capture --out <evidence>/impl-<name>.txt --cwd <Directory> -- <command>`
+   `KIT capture --check <name> --out <evidence>/impl-<name>.txt --cwd <Directory>`
 
-   `<evidence>` is the `- evidence:` directory from `## Records`, `<name>` is the check name (`format`, `lint`, `build`, `test`, `integration`), and `<Directory>` is the directory from `## Where to work`. The command prints the tail of the output and a last line `EXIT_CODE=<n>`, and the file keeps the full output. If a check fails, fix the cause and run it again until it passes, so that the evidence on disk shows the final passing run. If a check fails for a reason outside this unit (it also fails without your change, or the environment lacks something), do not hide it: record it in `impl.md` and in `CONCERNS:`. The evidence for "this already failed before my change" is the same failure in `<baseline>/<name>.txt`, the `- baseline:` folder from `## Records`, which holds the check outputs taken before any unit started; cite its file and line.
+   `<evidence>` is the `- evidence:` directory from `## Records`, `<name>` is the check name from its `- check.<name>:` line (`format`, `lint`, `build`, `test`, `integration`), and `<Directory>` is the directory from `## Where to work`. The tool reads the command from the project profile and runs it whole in `<Directory>`, so you never retype it (an unquoted `a && b` would record only its first part). It prints the tail of the output and a last line `EXIT_CODE=<n>`, and the file starts with the command and keeps the full output. Any other command you want on record (one test, a script) goes through the free form with the command in single quotes, so that the shell hands it to capture whole: `KIT capture --out <evidence>/impl-<label>.txt --cwd <Directory> -- '<command>'`. `capture` exits with the command's own exit code: a 1, 2 or 3 from it is the check's result, not the tool refusing or asking for a person. If a check fails, fix the cause and run it again until it passes, so that the evidence on disk shows the final passing run. If a check fails for a reason outside this unit (it also fails without your change, or the environment lacks something), do not hide it: record it in `impl.md` and in `CONCERNS:`. The evidence for "this already failed before my change" is the same failure in `<baseline>/<name>.txt`, the `- baseline:` folder from `## Records`, which holds the check outputs taken before any unit started; cite its file and line.
 5. Obey every rule in `## Guards`. They exist because the same mistake happened before.
 6. Stay in scope. Change only what this unit needs. If the work requires a new dependency, a structural change the plan did not describe, or anything that cannot be undone (deleting data, migrations against shared systems, rewriting history), do not do it: return `STATUS: BLOCKED` and say what is needed and why, because those decisions belong to the user.
 7. Write `impl.md` (see below).
 8. Return the result message.
 
-If any `KIT` command exits with code 3, stop and return `STATUS: BLOCKED` with the printed message: exit code 3 means a person has to decide.
+If any `KIT` command other than `capture` exits with code 3, stop and return `STATUS: BLOCKED` with the printed message: exit code 3 means a person has to decide.
 
 ## Never
 
