@@ -41,6 +41,11 @@ def protected(cwd: Path) -> list[str]:
 
 
 def _check(args) -> int:
+    # A missing profile means the first order in this repository: make the project
+    # space with its `.gitignore` (`*`) here, since the write guard refuses that file
+    # to the session, which then writes only `profile.md` (ruling WG-R6).
+    if not path(args.repo).is_file():
+        paths.project_space(args.repo, create=True)
     meta = load(args.repo)
     missing = []
     if not meta.get("base_branch", "").strip():

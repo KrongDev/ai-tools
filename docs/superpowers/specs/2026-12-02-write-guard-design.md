@@ -43,7 +43,7 @@ geon-kit의 훅은 Bash 명령만 본다. 그래서 에이전트가 쓰기 도�
 | `items/<ID>/units/<U>/` | `qa.md` — **덧붙이기만** | QA 에이전트 |
 | `worktrees/` 아래 전부 | 제품 코드 | 병렬 단위의 에이전트 |
 
-거부되는 것의 예: `state.json`, `waivers.md`, `baseline/`, `brief.md`, `answers.md`, `note.md`, `evidence/`, `earlier-fixes-*/`, `discarded-*/`, 잠금 파일, 공간의 `.gitignore`.
+거부되는 것의 예: `state.json`, `waivers.md`, `baseline/`, `brief.md`, `answers.md`, `note.md`, `evidence/`, `earlier-fixes-*/`, `discarded-*/`, 잠금 파일, 공간의 `.gitignore`. 공간과 그 `.gitignore`(`*` 한 줄)는 `profile check`(프로필이 없을 때)와 `item init`이 만든다 **[판단: 세션이 직접 쓰면 `*` 아닌 내용이 들어갈 수 있고, 그러면 `unit commit`이 기록을 커밋에 섞는다]**.
 
 개인 공간(`GEON_KIT_HOME`, 없으면 `~/.geon-kit/`)은 전부 거부한다: 작업 카드, ErrorLog 색인과 `errorlog.md`·`guards.md` **[판단: 개인 공간에는 지금 세션이 직접 쓰는 파일이 없다. C(하루 확인)가 쓸 파일이 생기면 그때 목록에 더한다]**.
 

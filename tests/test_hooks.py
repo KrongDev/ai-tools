@@ -424,6 +424,18 @@ class HooksTest(KitCase):
             self.assertEqual(self.pre_write("Write", {"file_path": str(path), "content": "x\n"}),
                              (0, None), path)
 
+    def test_profile_draft_in_a_fresh_repository_is_allowed(self):
+        """`.geon-kit/`이 없는 새 저장소: profile check가 공간을 만든 뒤 profile.md를 Write로
+        쓸 수 있다. 세션이 .gitignore를 직접 쓰는 것은 여전히 막는다."""
+        self.assertFalse(self.space_file("").exists())
+        self.assertEqual(self.cli("profile", "check")[0], 3)
+        self.assertEqual(self.pre_write("Write", {"file_path": str(self.space_file("profile.md")),
+                                                  "content": "---\nname: practice\n---\n"}),
+                         (0, None))
+        decision, _ = self.write_decision("Write", {"file_path": str(self.space_file(".gitignore")),
+                                                    "content": "*\n"})
+        self.assertEqual(decision, "deny")
+
     def test_relative_path_resolves_against_cwd(self):
         """상대 경로는 입력의 cwd 기준으로 푼다."""
         decision, reason = self.write_decision("Write", {

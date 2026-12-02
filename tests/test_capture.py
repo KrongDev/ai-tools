@@ -34,6 +34,32 @@ class CaptureTest(KitCase):
         self.assertEqual(self.cli("profile", "check")[1].strip(), "profile: ok")
         self.assertEqual(self.cli("profile", "get", "check.test")[1].strip(), "true")
 
+    def test_profile_check_creates_the_ignored_space_when_the_profile_is_missing(self):
+        """프로필이 없으면 profile check가 주 작업 트리에 .geon-kit/과 `*` 한 줄짜리 .gitignore를
+        만든 뒤 exit 3 한다(쓰기 보호가 세션의 .gitignore 쓰기를 막으므로). 작업 트리는 깨끗하다."""
+        self.git("worktree", "add", "-q", "-b", "side", str(self.tmp / "side"))
+        for repo in (self.tmp / "side", self.repo):
+            code, _, err = self.cli("profile", "check", repo=repo)
+            self.assertEqual(code, 3, err)
+            self.assertIn("profile missing", err)
+            self.assertEqual((self.repo / ".geon-kit" / ".gitignore").read_text(encoding="utf-8"),
+                             "*\n")
+            self.assertEqual(sorted(p.name for p in (self.repo / ".geon-kit").iterdir()),
+                             [".gitignore"])
+            self.assertEqual(self.git("status", "--porcelain"), "")
+        self.assertFalse((self.tmp / "side" / ".geon-kit").exists())
+
+    def test_profile_check_creates_nothing_when_the_profile_exists(self):
+        """프로필이 있으면 profile check는 아무것도 만들지 않는다(불완전해도)."""
+        ignore = self.repo / ".geon-kit" / ".gitignore"
+        for over, code in (({}, 0), ({"base_branch": ""}, 3)):
+            self.profile(**over)
+            ignore.unlink()
+            self.assertEqual(self.cli("profile", "check")[0], code, over)
+            self.assertFalse(ignore.exists(), over)
+            self.assertEqual(sorted(p.name for p in (self.repo / ".geon-kit").iterdir()),
+                             ["profile.md"])
+
     def test_init_reads_protected_branches_from_profile(self):
         self.profile(protected_branches="main,work")
         self.cli("item", "new", "--title", "t")
