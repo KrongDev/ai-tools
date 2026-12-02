@@ -477,6 +477,22 @@ class HooksTest(KitCase):
         self.assertEqual(decision, "ask")
         self.assertIn("geon-kit 쓰기 보호 오류: boom", reason)
 
+    def test_write_guard_error_before_a_verdict_asks_only_for_a_space_path(self):
+        """판정 전에 내부 오류가 나면 경로 글자가 기록 공간(프로젝트 공간, 개인 공간)을
+        가리킬 때만 묻고, 아니면 조용하다(pre_bash와 같은 원칙)."""
+        with mock.patch("geon_kit.protect.classify", side_effect=RuntimeError("boom")):
+            asked = [self.write_decision("Write", {"file_path": str(self.space_file(
+                         "items/W001/state.json")), "content": "{}\n"}),
+                     self.write_decision("Edit", {"file_path": ".geon-kit/items/W001/waivers.md",
+                                                  "old_string": "a", "new_string": "b"}),
+                     self.write_decision("Write", {"file_path": "items/W001.md", "content": "x\n"},
+                                         cwd=self.home)]
+            self.assertEqual(self.pre_write("Write", {"file_path": str(self.repo / "src" / "a.py"),
+                                                      "content": "x\n"}), (0, None))
+        for decision, reason in asked:
+            self.assertEqual(decision, "ask")
+            self.assertIn("geon-kit 쓰기 보호 오류: boom", reason)
+
     def write_wrapper(self, tool_input, cwd, env):
         """Run `sh hooks/pre-write` as Claude Code does; returns (exit code, stdout)."""
         payload = json.dumps({"tool_input": tool_input, "cwd": str(cwd)}, ensure_ascii=False)

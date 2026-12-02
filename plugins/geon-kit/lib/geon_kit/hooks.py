@@ -406,8 +406,13 @@ def _only_appends(tool: Optional[str], tool_input: dict, target: Path) -> bool:
 
 
 def pre_write(args) -> int:
-    verdict = None
+    """Denies a write-tool call to a command-owned record, or one that rewrites an
+    append-only record. On an internal error it asks when the record was already
+    found protected or, before a verdict, when the path's text names a space; it stays
+    silent otherwise."""
+    verdict, text, home = None, "", None
     try:
+        home = Path(args.home).expanduser() if args.home else None
         data = _read_input() or {}
         tool_input = data.get("tool_input")
         if not isinstance(tool_input, dict):
@@ -415,11 +420,12 @@ def pre_write(args) -> int:
         named = tool_input.get("file_path") or tool_input.get("notebook_path")
         if not isinstance(named, str) or not named:
             return 0
+        text = named
+        text = os.path.join(str(data.get("cwd") or ""), os.path.expanduser(named))
         # The tools fold `..` in the text before writing, so the guard does too, before
         # `classify` resolves symbolic links.
         target = Path(os.path.normpath(os.path.join(data.get("cwd") or os.getcwd(),
                                                     os.path.expanduser(named))))
-        home = Path(args.home).expanduser() if args.home else None
         verdict, kind = protect.classify(target, home)
         if verdict == protect.FREE:
             return 0
@@ -427,11 +433,12 @@ def pre_write(args) -> int:
             return 0
         _decide("deny", protect.deny_reason(target, kind))
     except Exception as exc:
-        if verdict not in (None, protect.FREE):
-            try:
+        try:
+            if verdict not in (None, protect.FREE) or (
+                    verdict is None and text and _names_a_space(text, home)):
                 _decide("ask", "geon-kit 쓰기 보호 오류: %s" % (getattr(exc, "message", None) or exc))
-            except Exception:
-                pass
+        except Exception:
+            pass
     return 0
 
 
