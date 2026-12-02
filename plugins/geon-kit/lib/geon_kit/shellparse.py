@@ -5,9 +5,10 @@ import re
 from typing import Optional
 
 # Reads a Bash command line far enough to find what the hooks gate: raw commits,
-# pushes, and the approvals only the user may give. It fails closed: a command it
-# cannot read to the end goes to `_fallback`, which looks for every gated kind in
-# the raw text and marks the result unreadable, so that the hook asks.
+# pushes, the approvals only the user may give, and the files the command writes.
+# It fails closed: a command it cannot read to the end goes to `_fallback`, which
+# looks for every gated kind in the raw text and marks the result unreadable, so
+# that the hook asks.
 
 _MAX_DEPTH = 4  # command strings inside command strings (sh -c, eval, capture)
 _SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
@@ -22,6 +23,14 @@ _GIT_VALUE_OPTIONS = {"-c", "--git-dir", "--namespace", "--super-prefix"}
 _PUSH_VALUE_OPTIONS = {"--repo", "--push-option", "--receive-pack", "--exec"}
 _PUSH_ALL = {"--all": "--all", "--branches": "--all", "--mirror": "--mirror", "--tags": "--tags"}
 _WORD_END = " \t\r\n;&|()<>"
+# Redirection operators read after `<` or `>`, longest first; `<<` is a here-document.
+_REDIRECTIONS = ("<<<", "<&", "<>", "<", ">>", ">&", ">|", ">")
+# What an operator does to its target; the others (`<`, `<<<`, `<&`) only read.
+_REDIRECT_MODES = {">": "overwrite", ">|": "overwrite", ">&": "overwrite", "&>": "overwrite",
+                   "<>": "overwrite", ">>": "append", "&>>": "append"}
+_DIGITS = re.compile(r"^[0-9]+$")
+_DESCRIPTOR = re.compile(r"^[0-9]*-?$")  # the word after `>&` that names a descriptor
+_DEVICES = ("/dev/null", "/dev/stdout", "/dev/stderr")
 GATED = ("commits", "pushes", "waivers", "discards", "resets")
 UNKNOWN_DIR = "$OLDPWD"  # `cd -` and `popd`: a folder that cannot be named
 
@@ -36,18 +45,27 @@ def find(command: str) -> dict:
     - `waivers`: `{"item", "target", "reason"}` for each `waiver add`.
     - `discards`: `{"item", "unit", "dir"}` for each `unit discard`.
     - `resets`: `{"item", "unit"}` for each `unit unblock … --reset-rounds`.
-    - `unreadable`: the command could not be read to the end; the lists then come
-      from the cautious fallback.
+    - `writes`: `{"path", "mode", "dir"}` for each file an output redirection, `tee`,
+      `sed -i`, `cp`, `mv` or `rm` writes (`mode` "append", "overwrite" or
+      "delete"); `path` as written after the line's own assignments, `dir` the
+      folder the command runs in as for `commits`. Not gated: the hook judges each
+      path itself.
+    - `unreadable`: the command could not be read to the end; the gated lists then
+      come from the cautious fallback, and `writes` from the lines read before.
     """
-    found = {"commits": [], "pushes": [], "waivers": [], "discards": [], "resets": [],
-             "unreadable": False}
+    found = _empty()
     try:
         _scan(command, _Context(), found, 0)
     except Exception:  # a reader bug must not make the gate silent
         _fallback(command, None, found)
-    for key in GATED:
+    for key in GATED + ("writes",):
         found[key] = _unique(found[key])
     return found
+
+
+def _empty() -> dict:
+    return {"commits": [], "pushes": [], "waivers": [], "discards": [], "resets": [],
+            "writes": [], "unreadable": False}
 
 
 def push_targets(args: list) -> list:
@@ -92,8 +110,10 @@ class _Command:
 
     def __init__(self):
         self.words = []
-        self.word = None  # parts of the word being read; None between words
-        self.cases = 0    # open `case … esac` blocks, whose patterns end in `)`
+        self.word = None      # parts of the word being read; None between words
+        self.cases = 0        # open `case … esac` blocks, whose patterns end in `)`
+        self.redirects = []   # (operator, target word)
+        self.operator = None  # a redirection operator still waiting for its target
 
     def part(self, text: str) -> None:
         if self.word is None:
@@ -103,28 +123,51 @@ class _Command:
     def end_word(self) -> None:
         if self.word is not None:
             value = "".join(self.word)
+            self.word = None
+            if self.operator is not None:
+                self.redirects.append((self.operator, value))
+                self.operator = None
+                return
             if not self.words and value == "case":
                 self.cases += 1
             elif not self.words and value == "esac" and self.cases:
                 self.cases -= 1
             self.words.append(value)
+
+    def descriptor(self) -> None:
+        """Ends the word before a redirection operator; digits written just before it
+        name its file descriptor, not an argument."""
+        if self.word is not None and _DIGITS.match("".join(self.word)):
             self.word = None
+        self.end_word()
+
+    def redirect(self, operator: str) -> None:
+        """Starts a redirection whose target is the next word."""
+        self.descriptor()
+        self.operator = operator
+
+    def testing(self) -> bool:
+        """Inside `[[ … ]]`, where `<` and `>` compare strings."""
+        if "[[" not in self.words:
+            return False
+        return "]]" not in self.words[len(self.words) - self.words[::-1].index("[["):]
 
     def end(self, events: list) -> None:
         self.end_word()
-        if self.words:
-            events.append(("cmd", self.words))
-            self.words = []
+        if self.words or self.redirects:
+            events.append(("cmd", self.words, self.redirects))
+        self.words, self.redirects, self.operator = [], [], None
 
 
 class _Reader:
     """Splits a command line into events, reading it the way the shell does.
 
-    Events: `("cmd", words)` for a simple command (quotes removed, substitutions
-    kept as written), `("open",)` and `("close",)` around a subshell, and
-    `("nested", events)` for a command substitution, backquote or process
-    substitution. `broken` is set when a quote, substitution or here-document is
-    not closed.
+    Events: `("cmd", words, redirects)` for a simple command (quotes removed,
+    substitutions kept as written; `redirects` holds `(operator, target)`, whose
+    targets and descriptor digits are not words), `("open",)` and `("close",)`
+    around a subshell, and `("nested", events)` for a command substitution,
+    backquote or process substitution. `broken` is set when a quote, substitution
+    or here-document is not closed.
     """
 
     def __init__(self, text: str):
@@ -185,25 +228,31 @@ class _Reader:
                     return events, i
             elif ch in "&|;":
                 if text.startswith("&>", i):
-                    cmd.end_word()
-                    i += 3 if text.startswith("&>>", i) else 2
+                    operator = "&>>" if text.startswith("&>>", i) else "&>"
+                    cmd.redirect(operator)
+                    i += len(operator)
                 else:
                     cmd.end(events)
                     while i < n and text[i] in "&|;":
                         i += 1
             elif ch in "<>":
-                cmd.end_word()
                 if text.startswith("(", i + 1):
+                    cmd.end_word()
                     start = i
                     inner, i = self.read(i + 2, stop=True)
                     events.append(("nested", inner))
                     cmd.part(text[start:i])
-                elif text.startswith("<<", i) and not text.startswith("<<<", i) \
-                        and not _inside_arithmetic(text, arithmetic, i):
-                    i = self._heredoc(i + 2, list(cmd.words))
-                else:
+                elif cmd.testing() or _inside_arithmetic(text, arithmetic, i):
+                    cmd.end_word()  # a comparison or a shift, not a redirection
                     while i < n and text[i] in "<>&|":
                         i += 1
+                elif text.startswith("<<", i) and not text.startswith("<<<", i):
+                    cmd.descriptor()
+                    i = self._heredoc(i + 2, list(cmd.words))
+                else:
+                    operator = next(op for op in _REDIRECTIONS if text.startswith(op, i))
+                    cmd.redirect(operator)
+                    i += len(operator)
             else:
                 cmd.part(ch)
                 i += 1
@@ -439,9 +488,21 @@ def _scan(command: str, ctx: _Context, found: dict, depth: int) -> None:
     reader = _Reader(command)
     events, _ = reader.read()
     if reader.broken:
+        _readable_writes(events, ctx, found, depth)
         _fallback(command, ctx.cd, found)
         return
     _run(events, ctx, found, depth)
+
+
+def _readable_writes(events: list, ctx: _Context, found: dict, depth: int) -> None:
+    """The writes of a command read only up to an unclosed quote or substitution: the
+    shell still runs the lines before it."""
+    read = _empty()
+    try:
+        _run(events, ctx.copy(), read, depth)
+    except Exception:
+        pass
+    found["writes"].extend(read["writes"])
 
 
 def _run(events: list, ctx: _Context, found: dict, depth: int) -> None:
@@ -457,10 +518,12 @@ def _run(events: list, ctx: _Context, found: dict, depth: int) -> None:
         elif kind == "nested":
             _run(event[1], ctx.copy(), found, depth)
         else:
-            _command(event[1], ctx, found, depth)
+            _command(event[1], ctx, found, depth, event[2])
 
 
-def _command(words: list, ctx: _Context, found: dict, depth: int) -> None:
+def _command(words: list, ctx: _Context, found: dict, depth: int,
+             redirects: tuple = ()) -> None:
+    _redirections(redirects, ctx, found)
     words = [_expand(word, ctx.env) for word in words]
     argv = _strip_prefixes(words)
     if not argv:
@@ -476,6 +539,7 @@ def _command(words: list, ctx: _Context, found: dict, depth: int) -> None:
     if name == "eval" and len(argv) > 1:
         _scan(" ".join(argv[1:]), ctx, found, depth + 1)
         return
+    _file_writes(name, argv[1:], ctx.cd, found)
     for k, word in enumerate(argv):
         base = os.path.basename(word)
         if base == "git":
@@ -615,6 +679,126 @@ def _git(argv: list, cd: Optional[str], found: dict) -> None:
         found["commits"].append(hint)
     elif argv[i] == "push":
         found["pushes"].append({"tool": "git", "args": argv[i + 1:], "dir": hint})
+
+
+# ---- writes ----
+
+def _write(found: dict, path: str, mode: str, cd: Optional[str]) -> None:
+    if path and path not in _DEVICES:
+        found["writes"].append({"path": path, "mode": mode, "dir": cd})
+
+
+def _redirections(redirects: tuple, ctx: _Context, found: dict) -> None:
+    """The files a command's output redirections write; input, a copied or closed
+    descriptor (`>&2`, `2>&-`) and a process substitution are not files."""
+    for operator, target in redirects:
+        mode = _REDIRECT_MODES.get(operator)
+        if mode is None or target.startswith(("<(", ">(")):
+            continue
+        target = _expand(target, ctx.env)
+        if operator == ">&" and _DESCRIPTOR.match(target):
+            continue
+        _write(found, target, mode, ctx.cd)
+
+
+def _file_writes(name: str, args: list, cd: Optional[str], found: dict) -> None:
+    """The files `tee`, `sed -i`, `cp`, `mv` and `rm` write or delete."""
+    if name == "tee":
+        options, files = _getopt(args, "", ())
+        append = any(flag == "-a" or _abbreviates(flag, "--append") for flag, _ in options)
+        for path in files:
+            _write(found, path, "append" if append else "overwrite", cd)
+    elif name == "sed":
+        for path in _sed_files(args):
+            _write(found, path, "overwrite", cd)
+    elif name in ("cp", "mv"):
+        options, operands = _getopt(args, "tS", ("--target-directory", "--suffix",
+                                                 "--sparse", "--no-preserve"))
+        targets = [value for flag, value in options
+                   if flag == "-t" or _abbreviates(flag, "--target-directory")]
+        if targets:
+            sources, target = operands, targets[-1]
+        elif len(operands) >= 2:
+            sources, target = operands[:-1], operands[-1]
+        else:
+            return
+        if name == "mv":
+            for path in sources:
+                _write(found, path, "delete", cd)
+        _write(found, target or "", "overwrite", cd)
+    elif name == "rm":
+        for path in _getopt(args, "", ())[1]:
+            _write(found, path, "delete", cd)
+
+
+def _getopt(args: list, short_values: str, long_values: tuple) -> tuple:
+    """(options, operands) as GNU getopt reads them, options anywhere before `--`.
+    `options` holds `(flag, value)`: one `-x` per short flag, a long option as
+    written before `=`. The short flags in `short_values` and the long options in
+    `long_values` take a value, attached or in the next word."""
+    options, operands, i, reading = [], [], 0, True
+    while i < len(args):
+        arg = args[i]
+        if reading and arg == "--":
+            reading = False
+        elif reading and arg.startswith("--"):
+            name, equals, value = arg.partition("=")
+            if not equals and any(_abbreviates(name, option) for option in long_values):
+                i += 1
+                value = args[i] if i < len(args) else None
+            options.append((name, value))
+        elif reading and arg.startswith("-") and len(arg) > 1:
+            for k in range(1, len(arg)):
+                if arg[k] in short_values:
+                    value = arg[k + 1:]
+                    if not value:
+                        i += 1
+                        value = args[i] if i < len(args) else None
+                    options.append(("-" + arg[k], value))
+                    break
+                options.append(("-" + arg[k], None))
+        else:
+            operands.append(arg)
+        i += 1
+    return options, operands
+
+
+def _sed_files(args: list) -> list:
+    """The files `sed` edits in place: none without `-i`/`--in-place`; every operand
+    when the script comes from `-e`/`-f`, else every operand after the first (the
+    script). `-i` keeps an attached suffix; the next word is its suffix only when
+    empty (BSD `sed -i ''`), since GNU sed reads a separate word as the script."""
+    in_place, scripted, operands, i, reading = False, False, [], 0, True
+    while i < len(args):
+        arg = args[i]
+        if reading and arg == "--":
+            reading = False
+        elif reading and arg.startswith("--"):
+            name, equals, _ = arg.partition("=")
+            if _abbreviates(name, "--in-place"):
+                in_place = True
+            elif any(_abbreviates(name, option)
+                     for option in ("--expression", "--file", "--line-length")):
+                scripted = scripted or not _abbreviates(name, "--line-length")
+                i += 0 if equals else 1
+        elif reading and arg.startswith("-") and len(arg) > 1:
+            for k in range(1, len(arg)):
+                flag, rest = arg[k], arg[k + 1:]
+                if flag in "iI":
+                    in_place = True
+                    if not rest and args[i + 1:i + 2] == [""]:
+                        i += 1
+                    break
+                if flag in "efl":
+                    scripted = scripted or flag != "l"
+                    i += 0 if rest else 1
+                    break
+        else:
+            operands.append(arg)
+        i += 1
+    if not in_place:
+        return []
+    return operands if scripted else operands[1:]
 
 
 # ---- geon-kit commands ----

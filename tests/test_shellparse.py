@@ -241,5 +241,126 @@ class ShellparseTest(unittest.TestCase):
         self.assertEqual([(p["args"], p["dir"]) for p in push], [(["origin", "main"], "/a/r")])
 
 
+class WritesTest(unittest.TestCase):
+    def writes(self, command):
+        return [(w["path"], w["mode"], w["dir"]) for w in shellparse.find(command)["writes"]]
+
+    def test_redirections(self):
+        self.assertEqual(self.writes("echo x >> .geon-kit/items/W001/waivers.md"),
+                         [(".geon-kit/items/W001/waivers.md", "append", None)])
+        self.assertEqual(self.writes("cd sub && printf a > out.txt"), [("out.txt", "overwrite", "sub")])
+        self.assertEqual(self.writes("make test 2>&1 > /dev/null < in.txt"), [])
+        self.assertEqual(self.writes("cmd &>> log.txt"), [("log.txt", "append", None)])
+
+    def test_redirect_target_is_not_an_argument(self):
+        found = shellparse.find("echo x > a.txt && git commit -m y")
+        self.assertEqual(found["commits"], [None])
+        self.assertEqual([w["path"] for w in found["writes"]], ["a.txt"])
+
+    def test_tee_sed_cp_mv_rm(self):
+        self.assertEqual(self.writes("echo a | tee -a l.md other.md"),
+                         [("l.md", "append", None), ("other.md", "append", None)])
+        self.assertEqual(self.writes("sed -i '' 's/a/b/' s.json"), [("s.json", "overwrite", None)])
+        self.assertEqual(self.writes("sed --in-place -e 1d a b"),
+                         [("a", "overwrite", None), ("b", "overwrite", None)])
+        self.assertEqual(self.writes("cp x.md y.md"), [("y.md", "overwrite", None)])
+        self.assertEqual(self.writes("mv x.md y.md"), [("x.md", "delete", None), ("y.md", "overwrite", None)])
+        self.assertEqual(self.writes("rm -f a b"), [("a", "delete", None), ("b", "delete", None)])
+
+    def test_assignment_on_the_same_line_is_resolved(self):
+        self.assertEqual(self.writes('F=.geon-kit/items/W001/waivers.md; echo x >> "$F"'),
+                         [(".geon-kit/items/W001/waivers.md", "append", None)])
+
+    def test_redirection_forms(self):
+        """방향 바꾸기의 여러 형태: 파일 기술자 번호, `>|`, `>& 파일`, 복제, 닫기, 입력, 프로세스 치환."""
+        self.assertEqual(self.writes("cmd 2> err.txt 1>>out.txt"),
+                         [("err.txt", "overwrite", None), ("out.txt", "append", None)])
+        self.assertEqual(self.writes("cmd >| a && cmd &> b && cmd >& c && cmd 1<> d"),
+                         [("a", "overwrite", None), ("b", "overwrite", None),
+                          ("c", "overwrite", None), ("d", "overwrite", None)])
+        self.assertEqual(self.writes("cmd 2>&1 >&2 3>&- 0<&3 < in <<< word > /dev/stderr"), [])
+        self.assertEqual(self.writes("cmd > >(tee -a log.txt) 2> /dev/stdout"),
+                         [("log.txt", "append", None)])
+        self.assertEqual(self.writes(">.geon-kit/items/W001/state.json"),
+                         [(".geon-kit/items/W001/state.json", "overwrite", None)])
+
+    def test_redirection_targets_and_descriptors_are_not_arguments(self):
+        """방향 바꾸기의 대상과 파일 기술자 번호는 명령 인자에 남지 않는다."""
+        push = shellparse.find("git push origin work 2>&1 > push.log")["pushes"]
+        self.assertEqual([p["args"] for p in push], [["origin", "work"]])
+        self.assertEqual(self.writes("echo 2 > a"), [("a", "overwrite", None)])
+        self.assertEqual(shellparse.find("bash > log.txt <<'EOF'\ngit commit -m x\nEOF")["commits"],
+                         [None])
+
+    def test_heredocs_with_redirections(self):
+        """here-document와 함께 쓴 방향 바꾸기는 앞뒤 어느 쪽에 있어도 모은다."""
+        self.assertEqual(self.writes("cat > design.md <<'EOF'\n> not a redirect\nEOF"),
+                         [("design.md", "overwrite", None)])
+        self.assertEqual(self.writes("cat <<'EOF' >> ledger.md\n- a\nEOF\necho done"),
+                         [("ledger.md", "append", None)])
+
+    def test_writes_in_subshells_groups_and_nested_commands(self):
+        """괄호, 묶음, 명령 치환, sh -c, capture 안의 쓰기도 모으고 그 폴더를 붙인다."""
+        self.assertEqual(self.writes("(cd a && echo x > f) > g"),
+                         [("f", "overwrite", "a"), ("g", "overwrite", None)])
+        self.assertEqual(self.writes("cd a && bash -c 'cd b && rm -rf c'"), [("c", "delete", "a/b")])
+        self.assertEqual(self.writes('echo "$(echo x | tee t.txt)"'), [("t.txt", "overwrite", None)])
+        self.assertEqual(self.writes('python3 "/p/bin/geon-kit" capture --out c.txt --cwd d '
+                                     "-- 'make > m.txt'"), [("m.txt", "overwrite", "d")])
+
+    def test_comparisons_are_not_redirections(self):
+        """`[[ … ]]`와 `(( … ))` 안의 `<`, `>`는 비교이지 방향 바꾸기가 아니다."""
+        self.assertEqual(self.writes('[[ "$a" > b ]] && echo y'), [])
+        self.assertEqual(self.writes("(( n > 2 )) && echo y"), [])
+        self.assertEqual(self.writes('[[ -n "$a" ]] > out.txt'), [("out.txt", "overwrite", None)])
+
+    def test_sed_forms(self):
+        """sed는 -i가 있을 때만 쓰고, 스크립트가 아닌 인자만 파일이다."""
+        self.assertEqual(self.writes("sed -n 1p s.json"), [])
+        self.assertEqual(self.writes("sed -i 's/a/b/' s.json"), [("s.json", "overwrite", None)])
+        self.assertEqual(self.writes("sed -i.bak -E 's/a/b/' s.json"), [("s.json", "overwrite", None)])
+        self.assertEqual(self.writes("sed -Ei -e 1d -f x.sed a"), [("a", "overwrite", None)])
+        self.assertEqual(self.writes("sed 1d a -i"), [("a", "overwrite", None)])
+        self.assertEqual(self.writes("sed --in-place=.bak --expression=1d a"),
+                         [("a", "overwrite", None)])
+
+    def test_cp_mv_rm_forms(self):
+        """cp·mv의 -t 폴더, 값을 받는 옵션, `--` 뒤의 인자."""
+        self.assertEqual(self.writes("cp -r a b -t dest"), [("dest", "overwrite", None)])
+        self.assertEqual(self.writes("mv --target-directory=dest a b"),
+                         [("a", "delete", None), ("b", "delete", None), ("dest", "overwrite", None)])
+        self.assertEqual(self.writes("cp -S .old a b"), [("b", "overwrite", None)])
+        self.assertEqual(self.writes("cp a"), [])
+        self.assertEqual(self.writes("rm -rf -- -x .geon-kit"),
+                         [("-x", "delete", None), (".geon-kit", "delete", None)])
+        self.assertEqual(self.writes("sudo rm -rf .geon-kit"), [(".geon-kit", "delete", None)])
+
+    def test_reading_a_file_is_not_a_write(self):
+        """기록을 읽기만 하는 명령은 쓰기로 세지 않는다."""
+        for command in ("cat .geon-kit/items/W001/state.json",
+                        "grep rm .geon-kit/items/W001/state.json",
+                        "sed -n 1p .geon-kit/items/W001/waivers.md",
+                        "tee < .geon-kit/items/W001/state.json",
+                        "echo rm cp mv .geon-kit"):
+            self.assertEqual(self.writes(command), [], command)
+
+    def test_unresolved_targets_are_kept_as_written(self):
+        """풀리지 않는 변수는 쓰인 그대로 남기고, cd 폴더도 함께 준다."""
+        self.assertEqual(self.writes('cd "$D" && echo x > "$OUT"'), [("$OUT", "overwrite", "$D")])
+
+    def test_writes_before_an_unreadable_part_are_kept(self):
+        """끝까지 읽지 못한 명령도 읽은 줄의 쓰기는 남긴다(앞줄은 실행될 수 있다)."""
+        found = shellparse.find("echo x >> .geon-kit/items/W001/waivers.md\necho 'oops")
+        self.assertTrue(found["unreadable"])
+        self.assertEqual([(w["path"], w["mode"]) for w in found["writes"]],
+                         [(".geon-kit/items/W001/waivers.md", "append")])
+        self.assertEqual(self.writes("cat > waivers.md <<'EOF'\n- x\n"),
+                         [("waivers.md", "overwrite", None)])
+
+    def test_writes_are_not_gated(self):
+        """writes는 커밋·push 판정의 GATED에 들어가지 않는다."""
+        self.assertNotIn("writes", shellparse.GATED)
+
+
 if __name__ == "__main__":
     unittest.main()

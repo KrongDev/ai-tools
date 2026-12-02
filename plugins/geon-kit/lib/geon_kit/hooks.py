@@ -215,8 +215,77 @@ def _ask_reasons(found: dict, cwd: Path) -> list:
     return [reason for reason in reasons if reason]
 
 
+# ---- writes in Bash commands ----
+
+def _write_text(write: dict) -> str:
+    """A Bash write target as written, taken from its folder (`cd`) when relative."""
+    path = os.path.expanduser(write["path"])
+    if write["dir"] is None or os.path.isabs(path):
+        return path
+    return os.path.join(os.path.expanduser(write["dir"]), path)
+
+
+def _write_target(write: dict, cwd: Path) -> Optional[Path]:
+    """The file a Bash write names; None when a variable or a substitution is left.
+    `..` in the file's own path is not folded: the kernel resolves it after symbolic
+    links, as `protect.classify` does."""
+    if _unresolvable(write["path"]):
+        return None
+    path = os.path.expanduser(write["path"])
+    if os.path.isabs(path):
+        return Path(path)
+    folder = _folder(write["dir"], cwd)
+    return None if folder is None else Path(os.path.join(str(folder), path))
+
+
+def _names_a_space(text: str, home: Optional[Path]) -> bool:
+    """Whether a write target's text points at a project space or the personal space."""
+    if ".geon-kit" in text.lower() or "GEON_KIT_HOME" in text:
+        return True
+    try:
+        personal = str(home if home is not None else protect.personal_space()).rstrip(os.sep)
+    except Exception:
+        return False
+    return bool(personal) and (text == personal or text.startswith(personal + os.sep))
+
+
+def _judge_writes(writes: list, cwd: Path, home: Optional[Path]) -> tuple:
+    denials, unknown = [], []
+    for write in writes:
+        target = _write_target(write, cwd)
+        if target is None:
+            text = _write_text(write)
+            if _names_a_space(text, home) and text not in unknown:
+                unknown.append(text)
+            continue
+        verdict, kind = protect.classify(target, home)
+        if verdict == protect.DENY or (verdict == protect.APPEND and write["mode"] != "append"):
+            reason = protect.deny_reason(target, kind)
+            if reason not in denials:
+                denials.append(reason)
+    asks = []
+    if unknown:
+        asks.append("geon-kit 기록 폴더를 가리키는 쓰기 대상을 풀 수 없습니다: %s. 명령을 확인한 "
+                    "뒤에만 승인하세요." % ", ".join(unknown))
+    return denials, asks
+
+
+def _write_reasons(writes: list, cwd: Path, home: Optional[Path]) -> tuple:
+    """(deny reasons, ask reasons) for the files a Bash command writes: a command-owned
+    record, or an append-only one written other than by appending, is denied; a target
+    left unresolved asks only when its text names a geon-kit space. On an internal
+    error it asks when a target points at a space, and stays silent otherwise."""
+    try:
+        return _judge_writes(writes, cwd, home)
+    except Exception as exc:
+        if any(_names_a_space(os.path.join(str(cwd), _write_text(write)), home)
+               for write in writes):
+            return [], ["geon-kit 쓰기 보호 오류: %s" % (getattr(exc, "message", None) or exc)]
+        return [], []
+
+
 def pre_bash(args) -> int:
-    found = None
+    found, denials, asks = None, [], []
     try:
         data = _read_input()
         command = ((data or {}).get("tool_input") or {}).get("command")
@@ -224,20 +293,27 @@ def pre_bash(args) -> int:
             return 0
         cwd = Path((data or {}).get("cwd") or os.getcwd())
         found = shellparse.find(command)
+        home = Path(args.home).expanduser() if args.home else None
+        denials, asks = _write_reasons(found["writes"], cwd, home)
         if found["commits"]:
             reason = _blocked_commit(found["commits"], cwd)
             if reason:
-                _decide("deny", reason)
-                return 0
-        reasons = _ask_reasons(found, cwd)
+                denials = [reason] + denials
+        if denials:
+            _decide("deny", "\n".join(denials))
+            return 0
+        reasons = _ask_reasons(found, cwd) + asks
         if reasons:
             _decide("ask", "\n".join(reasons))
     except Exception as exc:
-        if found and _gated(found):
-            try:
-                _decide("ask", "geon-kit 게이트 오류: %s" % (getattr(exc, "message", None) or exc))
-            except Exception:
-                pass
+        try:
+            if denials:
+                _decide("deny", "\n".join(denials))
+            elif found and (_gated(found) or asks):
+                _decide("ask", "\n".join(["geon-kit 게이트 오류: %s"
+                                          % (getattr(exc, "message", None) or exc)] + asks))
+        except Exception:
+            pass
     return 0
 
 

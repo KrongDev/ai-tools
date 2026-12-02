@@ -520,6 +520,107 @@ class HooksTest(KitCase):
         self.assertEqual(decision, "deny")
         self.assertIn(str(self.item_dir() / "state.json"), reason)
 
+    # ---- write guard, Bash side ----
+
+    def test_bash_append_to_waivers_is_denied(self):
+        """Bash로 waivers.md에 덧붙여도 막고, waiver add 명령을 알려 준다."""
+        reason = self.reason('echo "| x |" >> .geon-kit/items/W001/waivers.md', expect="deny")
+        self.assertIn("geon-kit waiver add", reason)
+
+    def test_bash_append_to_ledger_is_silent_but_overwrite_is_denied(self):
+        """ledger.md는 >>로 덧붙이면 조용하고, >로 고쳐 쓰면 막는다."""
+        self.assertEqual(self.pre_bash("cat >> .geon-kit/items/W001/ledger.md <<'EOF'\n- a\nEOF"),
+                         (0, None))
+        reason = self.reason("echo a > .geon-kit/items/W001/ledger.md", expect="deny")
+        self.assertIn("덧붙이기만", reason)
+
+    def test_bash_writes_to_flow_records_are_silent(self):
+        """흐름이 Bash로 쓰는 기록(design.md, qa.md에 덧붙이기)은 아무것도 묻지 않는다."""
+        self.assertEqual(self.pre_bash(
+            "cat > .geon-kit/items/W001/design.md <<'EOF'\n# 설계\n\n> 인용\nEOF"), (0, None))
+        self.assertEqual(self.pre_bash(
+            "cat >> .geon-kit/items/W001/units/U1/qa.md <<'EOF'\n## Attempt 2\nEOF"), (0, None))
+        self.assertEqual(self.pre_bash(
+            "printf '%s\\n' '- b' | tee -a .geon-kit/items/W001/ledger.md"), (0, None))
+
+    def test_bash_sed_on_state_and_rm_of_space_are_denied(self):
+        """state.json을 sed -i로 고치거나 공간을 rm으로 지우면 막는다."""
+        reason = self.reason("sed -i '' s/A/B/ .geon-kit/items/W001/state.json", expect="deny")
+        self.assertIn("명령으로만 바뀝니다", reason)
+        self.reason("rm -rf .geon-kit", expect="deny")
+        self.reason("mv .geon-kit/items/W001/ledger.md /tmp/l.md", expect="deny")
+        self.reason(f"cd '{self.repo}/.geon-kit/items/W001' && cp /tmp/x state.json",
+                    cwd=self.home, expect="deny")
+
+    def test_bash_unresolved_variable_target(self):
+        """풀리지 않은 변수 대상은 .geon-kit을 가리킬 때만 묻는다."""
+        self.assertEqual(self.pre_bash('echo x > "$OUT"'), (0, None))
+        reason = self.reason('echo x > "$X/.geon-kit/items/W001/state.json"')
+        self.assertIn("$X/.geon-kit/items/W001/state.json", reason)
+        self.assertIn("풀 수 없습니다", reason)
+        self.assertEqual(self.pre_bash('F=.geon-kit/items/W001/ledger.md; echo x >> "$F"'), (0, None))
+        self.assertIn("$GEON_KIT_HOME/items/W001.md",
+                      self.reason('echo x > "$GEON_KIT_HOME/items/W001.md"'))
+
+    def test_bash_commit_and_write_denials_are_reported_together(self):
+        """커밋 거부와 쓰기 거부가 함께 있으면 deny 하나에 이유를 모두 담는다."""
+        item = self.ready_item()
+        self.to_in_qa(item, "U1")
+        reason = self.reason(f"echo x >> .geon-kit/items/{item}/waivers.md; git commit -m y",
+                             expect="deny")
+        self.assertIn(NOT_PASSED, reason)
+        self.assertIn("waiver add", reason)
+
+    def test_bash_write_denial_survives_a_gate_error(self):
+        """커밋 게이트가 오류를 내도 거부할 쓰기가 있으면 deny로 답한다."""
+        item = self.ready_item()
+        self.to_in_qa(item, "U1")
+        with mock.patch("geon_kit.gate.blocking_unit", side_effect=RuntimeError("boom")):
+            reason = self.reason(f"echo x >> .geon-kit/items/{item}/waivers.md; git commit -m y",
+                                 expect="deny")
+        self.assertIn("waiver add", reason)
+
+    def test_bash_write_denial_wins_over_approvals_to_ask(self):
+        """거부할 쓰기가 있으면 push 같은 질문 이유가 있어도 deny 하나로 답한다."""
+        reason = self.reason("echo x > .geon-kit/items/W001/state.json && git push origin work",
+                             expect="deny")
+        self.assertIn("명령으로만 바뀝니다", reason)
+
+    def test_bash_ordinary_writes_are_silent(self):
+        """평소의 쓰기(출력 파일, 2>&1, /dev/null, worktree 아래, 관계없는 cp·rm)는 조용하다."""
+        for command in ("make test > out.txt 2>&1", "ls >/dev/null 2>&1", "echo a | tee -a log.txt",
+                        "cp a.txt b.txt && mv b.txt c.txt && rm -rf build",
+                        "cd .geon-kit/worktrees/W001-U2 && echo x > src/a.py",
+                        "sed -i '' s/a/b/ src/a.py", "cat .geon-kit/items/W001/state.json"):
+            self.assertEqual(self.pre_bash(command), (0, None), command)
+
+    def test_bash_personal_space_write_is_denied(self):
+        """개인 공간의 작업 카드를 Bash로 써도 막는다."""
+        card = self.home / "items" / "W001.md"
+        reason = self.reason(f"echo x >> '{card}'", expect="deny")
+        self.assertIn("item new / item status", reason)
+
+    def test_bash_write_guard_error_asks_only_for_a_space_target(self):
+        """쓰기 판정 중 오류가 나면 대상이 기록 공간일 때만 묻고, 아니면 조용하다."""
+        with mock.patch("geon_kit.protect.classify", side_effect=RuntimeError("boom")):
+            reason = self.reason("echo x >> .geon-kit/items/W001/ledger.md")
+            self.assertEqual(self.pre_bash("echo x > out.txt"), (0, None))
+        self.assertIn("geon-kit 쓰기 보호 오류: boom", reason)
+
+    def test_pre_bash_wrapper_denies_a_write_named_by_geon_kit_home_alone(self):
+        """감싸는 sh는 GEON_KIT_HOME 값이 명령에 있으면 Python에 넘긴다(`~` 형태 포함)."""
+        base = Path(tempfile.mkdtemp(prefix="hookhome-")).resolve()
+        self.addCleanup(shutil.rmtree, str(base), True)
+        if any(word in str(base).lower() for word in ("git", "geon-kit", "gh ", "waiver",
+                                                       "discard", "unblock")):
+            self.skipTest("the temp folder path holds a word the wrapper looks for")
+        env = dict(os.environ, HOME=str(base), GEON_KIT_HOME=str(base / "kit"))
+        for command in (f"echo x > {base}/kit/items/W001.md", "echo x > ~/kit/items/W001.md"):
+            for value in (str(base / "kit"), "~/kit"):
+                self.assertEqual(self.wrapper_decision(command, base, dict(env, GEON_KIT_HOME=value)),
+                                 "deny", (command, value))
+        self.assertEqual(self.wrapper("echo x > out.txt", base, env), (0, ""))
+
     def test_pre_write_wrapper_denies_a_card_named_by_geon_kit_home_alone(self):
         """--home 없이 GEON_KIT_HOME(`~/…` 포함)만으로 개인 공간의 카드를 막는다."""
         base = Path(tempfile.mkdtemp(prefix="hookhome-")).resolve()

@@ -1,9 +1,27 @@
 #!/bin/sh
-# Hand a Bash tool call to the gate only when it could matter.
+# Hand a Bash tool call to the gate only when it could matter: a git or gh command, a
+# geon-kit command or space (any case), or a path in the personal space GEON_KIT_HOME
+# names (as written, or with `~` for the home folder).
 input=$(cat)
 case "$input" in
-  *git*|*"gh "*|*geon-kit*|*waiver*|*discard*|*unblock*) ;;
-  *) exit 0 ;;
+  *git*|*"gh "*|*[Gg][Ee][Oo][Nn]-[Kk][Ii][Tt]*|*GEON_KIT_HOME*|*waiver*|*discard*|*unblock*) ;;
+  *)
+    home=${GEON_KIT_HOME:-}
+    [ -n "$home" ] || exit 0
+    case "$home" in
+      "~"|"~/"*) full="$HOME${home#?}" ;;
+      *) full=$home ;;
+    esac
+    short=$full
+    if [ -n "$HOME" ]; then
+      case "$full" in
+        "$HOME"/*) short="~${full#"$HOME"}" ;;
+      esac
+    fi
+    case "$input" in
+      *"$full"*|*"$short"*) ;;
+      *) exit 0 ;;
+    esac ;;
 esac
 dir=$(cd "$(dirname "$0")" && pwd)
 printf '%s' "$input" | python3 "$dir/../bin/geon-kit" hook pre-bash
