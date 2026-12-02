@@ -26,9 +26,14 @@ class LayoutTest(unittest.TestCase):
         hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text())["hooks"]
         self.assertEqual(hooks["SessionStart"][0]["matcher"], "startup|resume|clear|compact")
         self.assertEqual(hooks["PreToolUse"][0]["matcher"], "Bash")
+        writes = [entry for entry in hooks["PreToolUse"]
+                  if entry["matcher"] == "Write|Edit|MultiEdit|NotebookEdit"]
+        self.assertEqual(len(writes), 1)
+        self.assertIn("${CLAUDE_PLUGIN_ROOT}/hooks/pre-write", json.dumps(writes))
         commands = json.dumps(hooks)
         self.assertIn("${CLAUDE_PLUGIN_ROOT}/bin/geon-kit", commands)
         self.assertIn("${CLAUDE_PLUGIN_ROOT}/hooks/pre-bash", commands)
+        self.assertIn("${CLAUDE_PLUGIN_ROOT}/hooks/pre-write", commands)
 
     def test_every_skill_follows_the_form(self):
         from geon_kit import mdfront

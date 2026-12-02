@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-from . import gate, gitutil, limits, mdfront, paths, profile, report, shellparse, state, errors
+from . import gate, gitutil, limits, mdfront, paths, profile, protect, report, shellparse, state, errors
 
 SKILL = Path(__file__).resolve().parents[2] / "skills" / "working-rules" / "SKILL.md"
 FALLBACK_RULES = "# geon-kit working rules"
@@ -241,6 +241,56 @@ def pre_bash(args) -> int:
     return 0
 
 
+# ---- writes to the records ----
+
+def _only_appends(tool: Optional[str], tool_input: dict, target: Path) -> bool:
+    """Whether the tool call leaves an append-only record's current content as it is and
+    only adds to its end. A missing file, or an edit whose `old_string` is not in the
+    file (the tool then fails by itself), counts as appending."""
+    if not target.exists():
+        return True
+    if tool not in ("Write", "Edit", "MultiEdit"):
+        return False
+    with open(str(target), encoding="utf-8", newline="") as handle:
+        current = handle.read()
+    if tool == "Write":
+        return protect.appends_only(current, tool_input["content"])
+    result = current
+    for edit in tool_input["edits"] if tool == "MultiEdit" else [tool_input]:
+        old, new = edit["old_string"], edit["new_string"]
+        if old not in result:
+            return True
+        result = result.replace(old, new, -1 if edit.get("replace_all") else 1)
+    return protect.appends_only(current, result)
+
+
+def pre_write(args) -> int:
+    verdict = None
+    try:
+        data = _read_input() or {}
+        tool_input = data.get("tool_input")
+        if not isinstance(tool_input, dict):
+            return 0
+        named = tool_input.get("file_path") or tool_input.get("notebook_path")
+        if not isinstance(named, str) or not named:
+            return 0
+        target = Path(data.get("cwd") or os.getcwd()) / os.path.expanduser(named)
+        home = Path(args.home).expanduser() if args.home else None
+        verdict, kind = protect.classify(target, home)
+        if verdict == protect.FREE:
+            return 0
+        if verdict == protect.APPEND and _only_appends(data.get("tool_name"), tool_input, target):
+            return 0
+        _decide("deny", protect.deny_reason(target, kind))
+    except Exception as exc:
+        if verdict not in (None, protect.FREE):
+            try:
+                _decide("ask", "geon-kit 쓰기 보호 오류: %s" % (getattr(exc, "message", None) or exc))
+            except Exception:
+                pass
+    return 0
+
+
 def _rules_text() -> str:
     try:
         _, body = mdfront.read(SKILL)
@@ -292,5 +342,7 @@ def register(subparsers) -> None:
     sub = p.add_subparsers(dest="hook_command", metavar="HOOK")
     sub.add_parser("pre-bash", help="gate raw commits, pushes and the user-only approvals"
                    ).set_defaults(func=pre_bash)
+    sub.add_parser("pre-write", help="guard the records only geon-kit commands write"
+                   ).set_defaults(func=pre_write)
     sub.add_parser("session-start", help="inject the standing rules").set_defaults(
         func=session_start)

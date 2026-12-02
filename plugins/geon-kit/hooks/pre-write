@@ -1,0 +1,14 @@
+#!/bin/sh
+# Hand a write-tool call to the guard only when it may name a geon-kit space.
+input=$(cat)
+case "$input" in
+  *geon-kit*) ;;
+  *)
+    [ -n "${GEON_KIT_HOME:-}" ] || exit 0
+    case "$input" in
+      *"$GEON_KIT_HOME"*) ;;
+      *) exit 0 ;;
+    esac ;;
+esac
+dir=$(cd "$(dirname "$0")" && pwd)
+printf '%s' "$input" | python3 "$dir/../bin/geon-kit" hook pre-write

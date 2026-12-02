@@ -347,3 +347,141 @@ class HooksTest(KitCase):
         with mock.patch("geon_kit.gate.blocking_unit", side_effect=RuntimeError("boom")):
             reason = self.reason("git commit -am x")
         self.assertIn("geon-kit 게이트 오류: boom", reason)
+
+    # ---- write guard ----
+
+    def pre_write(self, tool, tool_input, cwd=None):
+        """Run `hook pre-write` for a write-tool call; returns (exit code, decision or None)."""
+        payload = json.dumps({"tool_name": tool, "tool_input": tool_input,
+                              "cwd": str(cwd or self.repo)})
+        code, out, _ = self.cli("hook", "pre-write", stdin=payload)
+        return code, (json.loads(out)["hookSpecificOutput"] if out.strip() else None)
+
+    def write_decision(self, tool, tool_input, cwd=None):
+        code, decision = self.pre_write(tool, tool_input, cwd)
+        self.assertEqual(code, 0)
+        self.assertIsNotNone(decision, tool_input)
+        self.assertEqual(decision["hookEventName"], "PreToolUse")
+        return decision["permissionDecision"], decision["permissionDecisionReason"]
+
+    def space_file(self, rel):
+        return self.repo / ".geon-kit" / rel
+
+    def test_write_to_waivers_is_denied(self):
+        """waivers.md를 Write로 쓰면 막고, waiver add 명령을 알려 준다."""
+        decision, reason = self.write_decision("Write", {
+            "file_path": str(self.space_file("items/W001/waivers.md")), "content": "x\n"})
+        self.assertEqual(decision, "deny")
+        self.assertIn("geon-kit waiver add", reason)
+
+    def test_write_to_design_is_silent(self):
+        """흐름이 쓰는 design.md는 아무것도 묻지 않는다."""
+        self.assertEqual(self.pre_write("Write", {
+            "file_path": str(self.space_file("items/W001/design.md")), "content": "# 설계\n"}),
+            (0, None))
+
+    def test_ledger_append_by_write_and_edit_is_allowed(self):
+        """ledger.md 끝에 덧붙이는 Write와 Edit은 통과한다."""
+        old = "# 진행 기록 — W001\n- a\n"
+        ledger = self.write(".geon-kit/items/W001/ledger.md", old)
+        self.assertEqual(self.pre_write("Write", {"file_path": str(ledger),
+                                                  "content": old + "- b\n"}), (0, None))
+        self.assertEqual(self.pre_write("Edit", {"file_path": str(ledger), "old_string": "- a\n",
+                                                 "new_string": "- a\n- b\n"}), (0, None))
+
+    def test_ledger_rewrite_is_denied_with_how_to_append(self):
+        """ledger.md의 기존 내용을 바꾸면 막고, 덧붙이는 방법을 알려 준다."""
+        ledger = self.write(".geon-kit/items/W001/ledger.md", "# 진행 기록 — W001\n- a\n")
+        decision, reason = self.write_decision("Edit", {
+            "file_path": str(ledger), "old_string": "- a", "new_string": "- x"})
+        self.assertEqual(decision, "deny")
+        self.assertIn("덧붙이기만", reason)
+        self.assertIn("cat >>", reason)
+        decision, _ = self.write_decision("Write", {
+            "file_path": str(ledger), "content": "#  진행 기록 — W001\n- a\n- b\n"})
+        self.assertEqual(decision, "deny")
+
+    def test_multiedit_on_qa_checks_the_combined_result(self):
+        """qa.md의 MultiEdit은 바꾸기를 차례로 적용한 결과로 판정한다."""
+        old = "## Attempt 1 — 2026-11-24 — FAIL\n\n- 테스트 실패\n"
+        qa = self.write(".geon-kit/items/W001/units/U1/qa.md", old)
+        second = "## Attempt 2 — 2026-11-24 — PASS\n"
+        appends = [{"old_string": "- 테스트 실패\n", "new_string": "- 테스트 실패\n\n" + second},
+                   {"old_string": second, "new_string": second + "\n- 모두 통과\n"}]
+        self.assertEqual(self.pre_write("MultiEdit", {"file_path": str(qa), "edits": appends}),
+                         (0, None))
+        rewrites = [appends[0],
+                    {"old_string": "## Attempt 1 — 2026-11-24 — FAIL",
+                     "new_string": "## Attempt 1 — 2026-11-24 — PASS"}]
+        decision, reason = self.write_decision("MultiEdit", {"file_path": str(qa),
+                                                             "edits": rewrites})
+        self.assertEqual(decision, "deny")
+        self.assertIn("덧붙이기만", reason)
+
+    def test_worktree_and_unrelated_paths_are_silent(self):
+        """worktree 아래 제품 코드와 공간 밖의 파일은 아무것도 묻지 않는다."""
+        for path in (self.space_file("worktrees/W001-U2/src/a.py"), self.repo / "src" / "a.py"):
+            self.assertEqual(self.pre_write("Write", {"file_path": str(path), "content": "x\n"}),
+                             (0, None), path)
+
+    def test_relative_path_resolves_against_cwd(self):
+        """상대 경로는 입력의 cwd 기준으로 푼다."""
+        decision, reason = self.write_decision("Write", {
+            "file_path": ".geon-kit/items/W001/state.json", "content": "{}\n"}, cwd=self.repo)
+        self.assertEqual(decision, "deny")
+        self.assertIn("명령으로만 바뀝니다", reason)
+
+    def test_personal_space_card_is_denied(self):
+        """개인 공간의 작업 카드는 Edit으로 고칠 수 없다."""
+        card = self.home / "items" / "W001.md"
+        with mock.patch.dict(os.environ, {"GEON_KIT_HOME": str(self.home)}):
+            decision, reason = self.write_decision("Edit", {
+                "file_path": str(card), "old_string": "TODO", "new_string": "DONE"})
+        self.assertEqual(decision, "deny")
+        self.assertIn("item new / item status", reason)
+
+    def test_pre_write_ignores_broken_input(self):
+        """깨진 입력이나 경로가 없는 입력에는 아무것도 내지 않는다."""
+        for stdin in ("not json", "{}", json.dumps({"tool_name": "Write", "cwd": str(self.repo)})):
+            self.assertEqual(self.cli("hook", "pre-write", stdin=stdin)[:2], (0, ""), stdin)
+
+    def test_write_guard_error_on_a_protected_path_asks(self):
+        """보호 대상으로 판정한 뒤 내부 오류가 나면 묻는다."""
+        ledger = self.write(".geon-kit/items/W001/ledger.md", "- a\n")
+        with mock.patch("geon_kit.protect.appends_only", side_effect=RuntimeError("boom")):
+            decision, reason = self.write_decision("Write", {"file_path": str(ledger),
+                                                             "content": "- a\n- b\n"})
+        self.assertEqual(decision, "ask")
+        self.assertIn("geon-kit 쓰기 보호 오류: boom", reason)
+
+    def write_wrapper(self, tool_input, cwd, env):
+        """Run `sh hooks/pre-write` as Claude Code does; returns (exit code, stdout)."""
+        payload = json.dumps({"tool_input": tool_input, "cwd": str(cwd)}, ensure_ascii=False)
+        done = subprocess.run(["sh", str(PLUGIN / "hooks" / "pre-write")],
+                              input=payload.encode("utf-8"), capture_output=True, env=env)
+        return done.returncode, done.stdout.decode("utf-8", "replace")
+
+    def test_pre_write_wrapper_skips_python_for_unrelated_paths(self):
+        """관계없는 경로에는 Python을 띄우지 않고, 공간 경로에만 띄운다."""
+        fake = self.tmp / "fakebin"
+        fake.mkdir()
+        (fake / "python3").write_text("#!/bin/sh\necho PYTHON-RAN\n", encoding="utf-8")
+        (fake / "python3").chmod(0o755)
+        env = {key: value for key, value in os.environ.items() if key != "GEON_KIT_HOME"}
+        env["PATH"] = f"{fake}{os.pathsep}{os.environ.get('PATH', '')}"
+        self.assertEqual(self.write_wrapper({"file_path": "/tmp/x/a.py"}, "/tmp/x", env), (0, ""))
+        self.assertEqual(self.write_wrapper({"file_path": "/tmp/x/a.py"}, "/tmp/x",
+                                            dict(env, GEON_KIT_HOME="")), (0, ""))
+        self.assertIn("PYTHON-RAN", self.write_wrapper(
+            {"file_path": "/tmp/x/.geon-kit/items/W001/state.json"}, "/tmp/x", env)[1])
+        self.assertIn("PYTHON-RAN", self.write_wrapper(
+            {"file_path": "/tmp/kit-home/items/W001.md"}, "/tmp/x",
+            dict(env, GEON_KIT_HOME="/tmp/kit-home"))[1])
+
+    def test_pre_write_wrapper_denies_a_command_owned_record(self):
+        """감싸는 sh를 거쳐도 명령 전용 기록은 막힌다."""
+        code, out = self.write_wrapper(
+            {"file_path": str(self.space_file("items/W001/waivers.md")), "content": "x\n"},
+            self.repo, dict(os.environ, GEON_KIT_HOME=str(self.home)))
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "deny")
