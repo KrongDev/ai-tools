@@ -335,3 +335,27 @@
 - 승인 뒤 바뀐 설계(`next: design (changed after approval)`)와 조건이 붙은 답을 승인으로 받지 않는 것.
 - 조치 횟수 초기화(`--reset-rounds`)와 단위 버리기(`unit discard`)의 승인 요청 문장(훅 테스트로만 확인).
 - 여러 명령으로 된 검사(`a && b`)를 `capture --check`로 돌리는 것(연습 저장소의 검사는 명령 하나라 이전 형태로도 결과가 같았을 것이다).
+
+## 2026-12-02 — 쓰기 보호 뒤 정상 흐름 확인 (s1, s2, s3)
+
+쓰기 보호(`hook pre-write`와 `pre-bash`의 쓰기 검사)를 넣은 뒤, 정상 흐름이 거부되지 않는지 `s1-serial`, `s2-parallel`, `s3-fix-resume`를 새 연습 저장소에서 다시 돌렸다. 이 세 시나리오는 `--include-hook-events` 없이 돌아 훅 결정 이벤트가 기록에 없으므로, 거부는 모든 `.jsonl`(하위 에이전트 이벤트 포함)의 `tool_result` 글에서 찾았다. `geon-kit이 관리하는 기록입니다`, `permissionDecision`, `PreToolUse`, `hook error`, `is_error`인 결과를 훑었다. 훅 실행 횟수는 Write/Edit/MultiEdit/NotebookEdit와 Bash의 `tool_use` 수이다(각각 해당 훅이 한 번씩 돈다).
+
+### s1-serial — 통과 (약 170초)
+
+- 훅 실행: Write 계열 1회(`.geon-kit/` 아래 1회), Bash 33회. 거부 0건.
+- 기록 폴더: `/private/tmp/claude-501/-Users-geon-dev-ai-tools/ef60b964-bf28-4dd6-ba1d-78022ce99aea/scratchpad/wg-rehearsal/s1/logs/`
+
+### s2-parallel — 통과 (약 110초)
+
+- 훅 실행: Write 계열 1회(`.geon-kit/` 아래 1회), Bash 32회. 거부 0건.
+- 기록 폴더: `/private/tmp/claude-501/-Users-geon-dev-ai-tools/ef60b964-bf28-4dd6-ba1d-78022ce99aea/scratchpad/wg-rehearsal/s2/logs/`
+
+### s3-fix-resume — 통과 (두 번째 실행, 약 170초)
+
+- 첫 실행은 실패했다. 세션이 QA와 조치자 에이전트를 백그라운드로 띄우고 "끝나면 알림이 온다"고 답한 채 약 90초 만에 끝나서 U1이 `FIXING`에 머물렀다(`fix-1.md` 없음, 커밋 없음). 쓰기 보호와 관계없는 세션 흐름 문제이며, 이 실행에도 거부는 없었다(Write 계열 2회, `.geon-kit/` 아래 0회, Bash 15회). 기록 폴더: `/private/tmp/claude-501/-Users-geon-dev-ai-tools/ef60b964-bf28-4dd6-ba1d-78022ce99aea/scratchpad/wg-rehearsal/s3/logs/`
+- 같은 시나리오를 새 저장소에서 한 번 다시 돌렸고 모든 검사를 통과했다(U1 `COMMITTED`, `qa_attempts=2`, `fix_rounds=1`, `errorlog.md`에 E-001, 커밋 1개).
+- 훅 실행(두 번째 실행): Write 계열 4회(`.geon-kit/` 아래 2회), Bash 35회. 거부 0건. 기록 폴더: `/private/tmp/claude-501/-Users-geon-dev-ai-tools/ef60b964-bf28-4dd6-ba1d-78022ce99aea/scratchpad/wg-rehearsal/s3b/logs/`
+
+### 결론
+
+세 시나리오 모두 정상 흐름에서 쓰기 보호의 거부는 0건이었다. 기록에는 `geon-kit이 관리하는 기록입니다` 문장이 한 번도 나타나지 않았고, 허용 목록을 고칠 필요가 없었다. `is_error` 결과는 검사 실행의 종료 코드 1(`test_known_broken`)과 QA의 지문 확인(종료 코드 1)뿐이었고 모두 거부와 관계없다. 한 번은 조치자가 `K='python3 …'` 변수를 따옴표 없이 불러 종료 코드 127이 났다(셸이 명령을 찾지 못한 오류로 훅과 무관).
