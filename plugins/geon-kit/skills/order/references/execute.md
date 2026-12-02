@@ -148,7 +148,7 @@ When every unit of every batch is `COMMITTED` (and, for worktree units, integrat
 
 It reads the command from the profile, runs it whole, writes it as the first line of the file, prints the tail of the output and `EXIT_CODE=<n>`, and exits with the check's own code. Never type the check's command yourself: an unquoted `a && b` would record only its first part. Compare every failure with `<dir>/baseline/<name>.txt`: a failure that is also there (the same test or the same error) is pre-existing and stays in the report. Any other failure needs an integration fix, done as an extra unit without an implementer:
 
-1. Write a note file, for example `<dir>/integration-<k>.md`, in Korean: which check failed, the failing tests or errors copied from the output, the evidence file, and which unit's commit most likely caused it.
+1. Write a note file `<dir>/integration-<k>.md` in Korean: which check failed, the failing tests or errors copied from the output, the evidence file, and which unit's commit most likely caused it.
 2. `KIT unit add <ID> --title "<short Korean title>" --note-file <note file>` prints `unit: U<m>`.
 3. `KIT unit start <ID> U<m>` (it goes straight to `FIXING`; an extra unit does not wait for earlier batches), then `KIT unit brief <ID> U<m>`. The extra unit holds the main work tree until it is committed: no other unit starts there and no worktree unit is integrated meanwhile (both refuse with `W001-U<m> (FIXING) is in flight in this work tree`).
 4. Dispatch `geon-kit:fixer` with `Round: 1` and, as `QA:`, the note file (there is no QA attempt yet; the note is the finding). Handle its result as in step 7.

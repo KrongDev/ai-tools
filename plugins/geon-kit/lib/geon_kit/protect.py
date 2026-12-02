@@ -36,6 +36,12 @@ _HOW = {
     "card": "작업 카드는 geon-kit item new / item status로만 바뀝니다.",
     "errorlog": "ErrorLog는 geon-kit error new / error recur로만 기록합니다.",
     "space": "geon-kit 명령으로만 바뀝니다.",
+    "root": ("기록 공간과 그 .gitignore는 geon-kit profile check(프로필이 없을 때)와 item init이 "
+             "만듭니다. 이 폴더에서 직접 쓸 수 있는 파일은 profile.md뿐입니다."),
+    "item": ("geon-kit 명령으로만 바뀝니다. items/<ID>/에서 직접 쓸 수 있는 파일: design.md, "
+             "plan.md, report.md, conflict-<U>.md, integration-<k>.md, ledger.md(덧붙이기만)."),
+    "unit": ("geon-kit 명령으로만 바뀝니다. items/<ID>/units/<U>/에서 직접 쓸 수 있는 파일: "
+             "impl.md, fix-<r>.md, recheck-<r>.md, commit-hook-<r>.md, qa.md(덧붙이기만)."),
 }
 _APPEND_HOW = ("이 파일은 덧붙이기만 됩니다. 기존 내용을 그대로 두고 끝에 덧붙이세요"
                "(예: Bash에서 cat >> %s <<'EOF').")
@@ -74,11 +80,11 @@ def _unit(rel: tuple) -> tuple:
             return FREE, "record"
         if name in _UNIT_DENIED:
             return DENY, _UNIT_DENIED[name]
-    elif name == "evidence":
+    if name == "evidence":
         return DENY, "evidence"
-    elif name.startswith("earlier-fixes-") or name.startswith("discarded-"):
+    if name.startswith(("earlier-fixes-", "discarded-")):
         return DENY, "archive"
-    return DENY, "space"
+    return DENY, "unit"
 
 
 def _item(rel: tuple) -> tuple:
@@ -91,11 +97,11 @@ def _item(rel: tuple) -> tuple:
             return FREE, "record"
         if name in _ITEM_DENIED:
             return DENY, _ITEM_DENIED[name]
-    elif name == "baseline":
-        return DENY, "baseline"
-    elif name == "units" and len(rel) >= 3 and _UNIT.match(rel[1]):
+    if name in ("baseline", "evidence"):
+        return DENY, name
+    if name == "units" and len(rel) >= 3 and _UNIT.match(rel[1]):
         return _unit(rel[2:])
-    return DENY, "space"
+    return DENY, "item"
 
 
 def _project(rel: tuple) -> tuple:
@@ -106,7 +112,9 @@ def _project(rel: tuple) -> tuple:
         return FREE, "worktree"
     if len(rel) >= 3 and rel[0] == "items" and _ITEM.match(rel[1]):
         return _item(rel[2:])
-    return DENY, "space"
+    # The space itself and what lies directly in it (its `.gitignore`) are made by
+    # the commands; deeper unlisted paths (an item folder itself) stay "space".
+    return DENY, "root" if len(rel) <= 1 else "space"
 
 
 def classify(path: Path, home: Optional[Path] = None) -> tuple:

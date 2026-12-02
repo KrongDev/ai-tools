@@ -43,9 +43,41 @@ class ClassifyTest(KitCase):
                     "items/W001/units/U1/evidence/qa-1-test.txt": "evidence",
                     "items/W001/units/U1/discarded-1/impl.md": "archive",
                     "items/W001/units/U1/earlier-fixes-1/fix-1.md": "archive",
-                    ".gitignore": "space", "items/W001/new-file.md": "space", "": "space"}
+                    ".gitignore": "root", "": "root", "items": "root",
+                    "items/W001/new-file.md": "item", "items/W001/integration.md": "item",
+                    "items/W001/units/U1/new.md": "unit",
+                    "items/W001/units/U1/integration-1.md": "unit", "items/W001": "space"}
         for rel, kind in expected.items():
             self.assertEqual(protect.classify(self.space(rel)), (protect.DENY, kind), rel)
+
+    def test_evidence_baseline_and_archive_folders_at_any_depth(self):
+        """작업 폴더의 evidence/도 단위의 것처럼 검사 근거이고, 근거·기준선·보관 폴더 자체도
+        그 종류로 판정한다."""
+        expected = {"items/W001/evidence": "evidence",
+                    "items/W001/evidence/integration-test.txt": "evidence",
+                    "items/W001/evidence/sub/x.txt": "evidence",
+                    "items/W001/units/U1/evidence": "evidence",
+                    "items/W001/baseline": "baseline",
+                    "items/W001/units/U1/discarded-1": "archive"}
+        for rel, kind in expected.items():
+            self.assertEqual(protect.classify(self.space(rel)), (protect.DENY, kind), rel)
+
+    def test_space_denials_name_what_may_be_written_there(self):
+        """목록 밖 경로의 거부 이유는 그 폴더에서 쓸 수 있는 파일이나 만드는 명령을 알려 준다."""
+        opening = "geon-kit이 관리하는 기록입니다: %s. "
+        for rel, needles in (
+                (".gitignore", ["geon-kit profile check", "item init", "profile.md뿐"]),
+                ("items/W001/integration.md",
+                 ["design.md, plan.md, report.md, conflict-<U>.md, integration-<k>.md, "
+                  "ledger.md(덧붙이기만)"]),
+                ("items/W001/units/U1/integration-1.md",
+                 ["impl.md, fix-<r>.md, recheck-<r>.md, commit-hook-<r>.md, qa.md(덧붙이기만)"]),
+                ("items/W001/evidence/x.txt", ["geon-kit capture"])):
+            path = self.space(rel)
+            reason = protect.deny_reason(path, protect.classify(path)[1])
+            self.assertTrue(reason.startswith(opening % path), reason)
+            for needle in needles:
+                self.assertIn(needle, reason, rel)
 
     def test_dot_dot_and_symlink_still_land_in_the_space(self):
         """`..`나 심볼릭 링크를 거쳐도 실제 위치로 판정한다."""

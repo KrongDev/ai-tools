@@ -436,6 +436,17 @@ class HooksTest(KitCase):
                                                     "content": "*\n"})
         self.assertEqual(decision, "deny")
 
+    def test_unlisted_record_names_point_to_the_allowed_names(self):
+        """목록 밖 이름의 기록 파일은 거부하되, 그 폴더에서 쓸 수 있는 이름을 알려 준다.
+        작업 폴더의 evidence/ 쓰기는 capture를 알려 준다."""
+        decision, reason = self.write_decision("Write", {
+            "file_path": str(self.item_dir() / "integration.md"), "content": "x\n"})
+        self.assertEqual(decision, "deny")
+        self.assertIn("integration-<k>.md", reason)
+        reason = self.reason("echo x > .geon-kit/items/W001/evidence/integration-test.txt",
+                             expect="deny")
+        self.assertIn("geon-kit capture", reason)
+
     def test_relative_path_resolves_against_cwd(self):
         """상대 경로는 입력의 cwd 기준으로 푼다."""
         decision, reason = self.write_decision("Write", {
