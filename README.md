@@ -83,6 +83,7 @@ Claude Code 세션 안에서:
 - 훅은 Claude가 실행하는 명령에만 걸린다. 사람이 자기 터미널에서 하는 커밋과 push는 막지 않는다.
 - 에이전트가 얼마나 묻지 않고 명령을 실행하는지는 세션의 권한 모드가 정한다. 플러그인은 권한 모드를 바꿀 수 없다.
 - 플러그인은 사용자 설정(`~/.claude/settings.json`)을 스스로 고치지 않는다.
+- `profile.md`는 준비 단계에서 세션이 초안을 쓰는 파일이라 쓰기 보호가 막지 않는다. 그래서 에이전트가 QA가 돌릴 검사 명령(`check.*`)을 바꿀 수 있다.
 
 ## 예전 전역 git 훅 걷어 내기
 
@@ -102,7 +103,7 @@ Claude Code 세션 안에서:
     plugins/geon-kit/                 플러그인
       skills/                         tasks, order, resume, working-rules
       agents/                         implementer, qa, fixer
-      hooks/                          세션 주입, Bash 명령 게이트
+      hooks/                          세션 주입, Bash 명령 게이트, 쓰기 보호
       bin/geon-kit, lib/geon_kit/     상태와 검사를 맡는 명령
       templates/                      설계, 계획, 보고, 프로필, 에이전트 기록 양식
     tests/                            명령·훅·레이아웃 테스트
