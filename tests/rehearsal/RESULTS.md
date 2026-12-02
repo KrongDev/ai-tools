@@ -352,8 +352,8 @@
 
 ### s3-fix-resume — 통과 (두 번째 실행, 약 170초)
 
-- 첫 실행은 실패했다. 세션이 QA와 조치자 에이전트를 백그라운드로 띄우고 "끝나면 알림이 온다"고 답한 채 약 90초 만에 끝나서 U1이 `FIXING`에 머물렀다(`fix-1.md` 없음, 커밋 없음). 쓰기 보호와 관계없는 세션 흐름 문제이며, 이 실행에도 거부는 없었다(Write 계열 2회, `.geon-kit/` 아래 0회, Bash 15회). 기록 폴더: `/private/tmp/claude-501/-Users-geon-dev-ai-tools/ef60b964-bf28-4dd6-ba1d-78022ce99aea/scratchpad/wg-rehearsal/s3/logs/`
-- 같은 시나리오를 새 저장소에서 한 번 다시 돌렸고 모든 검사를 통과했다(U1 `COMMITTED`, `qa_attempts=2`, `fix_rounds=1`, `errorlog.md`에 E-001, 커밋 1개).
+- 첫 실행은 실패했다(U1이 `FIXING`에 머물렀고 `fix-1.md`와 커밋이 없었다). 본 세션은 QA와 조치자를 백그라운드로 띄우고 약 90초에 "끝나면 알림이 온다"고 답했다. 조치자는 `calc.py`와 `test_calc.py`를 고치고 테스트를 돌린 뒤 오류 기록 조회까지 했지만, 그 뒤 약 15분 동안 아무 이벤트 없이 멈췄다가 중단됐다(전체 약 1010초). 기록의 모든 `tool_use`에는 짝이 되는 `tool_result`가 있어 끝나지 않은 도구 호출은 없었고, 거부 흔적도 없었다(Write 계열 2회, `.geon-kit/` 아래 0회, Bash 15회). 멈춘 원인은 밝혀지지 않았다. 쓰기 보호 때문은 아닌 것으로 본다(거부 글 0건, 마지막 결과가 모두 정상, 같은 시나리오가 다시 돌려 통과). 기록 폴더: ``/private/tmp/claude-501/-Users-geon-dev-ai-tools/ef60b964-bf28-4dd6-ba1d-78022ce99aea/scratchpad/wg-rehearsal/s3/logs/`
+- 같은 시나리오를 새 저장소에서 한 번 다시 돌렸고 모든 검사를 통과했다(U1 `COMMITTED`, `qa_attempts=2`, `fix_rounds=1`, `errorlog.md`에 E-001~E-003, 커밋 1개).
 - 훅 실행(두 번째 실행): Write 계열 4회(`.geon-kit/` 아래 2회), Bash 35회. 거부 0건. 기록 폴더: `/private/tmp/claude-501/-Users-geon-dev-ai-tools/ef60b964-bf28-4dd6-ba1d-78022ce99aea/scratchpad/wg-rehearsal/s3b/logs/`
 
 ### 결론
