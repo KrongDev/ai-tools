@@ -359,3 +359,14 @@
 ### 결론
 
 세 시나리오 모두 정상 흐름에서 쓰기 보호의 거부는 0건이었다. 기록에는 `geon-kit이 관리하는 기록입니다` 문장이 한 번도 나타나지 않았고, 허용 목록을 고칠 필요가 없었다. `is_error` 결과는 검사 실행의 종료 코드 1(`test_known_broken`)과 QA의 지문 확인(종료 코드 1)뿐이었고 모두 거부와 관계없다. 한 번은 조치자가 `K='python3 …'` 변수를 따옴표 없이 불러 종료 코드 127이 났다(셸이 명령을 찾지 못한 오류로 훅과 무관).
+
+## 2026-12-02 — 새 저장소의 첫 주문(프로필 없음)
+
+최종 검토 C1을 고친 뒤(55c1b7b: 프로필이 없으면 `profile check`가 `.geon-kit/`과 `*` 한 줄짜리 `.gitignore`를 만든다), `.geon-kit/`이 없는 저장소에서 첫 주문의 준비 단계가 막히지 않는지 한 턴을 돌렸다. 앞의 시나리오들은 연습 저장소가 프로필을 미리 만들어 이 경로를 지나지 않았다.
+
+- 준비: `make-practice-repo.sh`로 연습 저장소를 만들고 `.geon-kit/` 폴더를 지웠다. 이 스크립트는 `.geon-kit/` 아래를 커밋하지 않는다(커밋한 것은 `.gitignore`, `calc.py`, `test_calc.py`뿐). 지운 뒤 `git status --porcelain`은 비어 있었다.
+- 실행: `run.sh`의 `turn()`과 같은 `claude -p` 플래그와 환경(`GEON_KIT_HOME`, `--setting-sources project`, `--permission-mode bypassPermissions`, `--model sonnet`, `--output-format stream-json --verbose`)에 `--include-hook-events`를 더해 `/geon-kit:order "calc.py에 subtract(a, b)를 추가한다. 단위 테스트를 포함한다."` 한 턴. `--plugin-dir`에는 커밋 55c1b7b의 `plugins/geon-kit`을 `git archive`로 떼어 낸 복사본을 주었다(턴이 도는 동안 작업 트리의 다음 수정이 섞이지 않게).
+- 결과: 통과(약 15초). 세션은 `item new` → `prepare.md` 읽기 → `profile check`(exit 3 `profile missing`, 이 시점에 `.geon-kit/`이 이미 생김) → 저장소 살펴보기 → Write로 `.geon-kit/profile.md` → 채운 키와 근거를 보여 주고 확인을 기다리며 멈췄다(1단계 4번). `.gitignore`를 직접 쓰려 하지 않았다.
+- 턴 뒤: `.geon-kit/.gitignore`는 `*` 한 줄, `.geon-kit/profile.md` 있음, `git status --porcelain` 비어 있음, 커밋은 처음 그대로 1개.
+- 훅 이벤트: SessionStart 1회, PreToolUse:Bash 3회, PreToolUse:Write 1회(`profile.md`). PreToolUse 응답은 모두 출력 없음, 종료 코드 0이고, 기록 전체에 `permissionDecision`이 한 번도 없다(거부·질문 0건). `is_error` 결과는 `python3 -m pytest --version`(pytest 없음, 종료 코드 1) 하나로 훅과 관계없다.
+- 기록: `/private/tmp/claude-501/-Users-geon-dev-ai-tools/ef60b964-bf28-4dd6-ba1d-78022ce99aea/scratchpad/wg-fresh/logs/fresh-turn1.jsonl`
