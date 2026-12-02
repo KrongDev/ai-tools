@@ -117,11 +117,11 @@ def classify(path: Path, home: Optional[Path] = None) -> tuple:
     personal = _real(home if home is not None else personal_space())
     if real == personal or personal in real.parents:
         return DENY, _personal(real.relative_to(personal).parts)
-    parts = real.parts
-    if SPACE not in parts:
+    # Any case: on a case-insensitive file system `.GEON-KIT` is the same folder.
+    spaces = [index for index, part in enumerate(real.parts) if part.lower() == SPACE]
+    if not spaces:
         return FREE, ""
-    last = len(parts) - 1 - parts[::-1].index(SPACE)
-    return _project(parts[last + 1:])
+    return _project(real.parts[spaces[-1] + 1:])
 
 
 def appends_only(old: str, new: str) -> bool:

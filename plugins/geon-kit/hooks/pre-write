@@ -2,11 +2,15 @@
 # Hand a write-tool call to the guard only when it may name a geon-kit space.
 input=$(cat)
 case "$input" in
-  *geon-kit*) ;;
+  *[Gg][Ee][Oo][Nn]-[Kk][Ii][Tt]*) ;;
   *)
-    [ -n "${GEON_KIT_HOME:-}" ] || exit 0
+    home=${GEON_KIT_HOME:-}
+    [ -n "$home" ] || exit 0
+    case "$home" in
+      "~"|"~/"*) home="$HOME${home#?}" ;;
+    esac
     case "$input" in
-      *"$GEON_KIT_HOME"*) ;;
+      *"$home"*) ;;
       *) exit 0 ;;
     esac ;;
 esac

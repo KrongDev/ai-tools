@@ -245,8 +245,9 @@ def pre_bash(args) -> int:
 
 def _only_appends(tool: Optional[str], tool_input: dict, target: Path) -> bool:
     """Whether the tool call leaves an append-only record's current content as it is and
-    only adds to its end. A missing file, or an edit whose `old_string` is not in the
-    file (the tool then fails by itself), counts as appending."""
+    only adds to its end. A missing file counts as appending. An edit whose `old_string`
+    is not literally in the content does not: the Edit tool may still match it (quotes,
+    dashes and line endings normalised) and rewrite the record (ruling WG-R2)."""
     if not target.exists():
         return True
     if tool not in ("Write", "Edit", "MultiEdit"):
@@ -259,7 +260,7 @@ def _only_appends(tool: Optional[str], tool_input: dict, target: Path) -> bool:
     for edit in tool_input["edits"] if tool == "MultiEdit" else [tool_input]:
         old, new = edit["old_string"], edit["new_string"]
         if old not in result:
-            return True
+            return False
         result = result.replace(old, new, -1 if edit.get("replace_all") else 1)
     return protect.appends_only(current, result)
 
@@ -274,7 +275,10 @@ def pre_write(args) -> int:
         named = tool_input.get("file_path") or tool_input.get("notebook_path")
         if not isinstance(named, str) or not named:
             return 0
-        target = Path(data.get("cwd") or os.getcwd()) / os.path.expanduser(named)
+        # The tools fold `..` in the text before writing, so the guard does too, before
+        # `classify` resolves symbolic links.
+        target = Path(os.path.normpath(os.path.join(data.get("cwd") or os.getcwd(),
+                                                    os.path.expanduser(named))))
         home = Path(args.home).expanduser() if args.home else None
         verdict, kind = protect.classify(target, home)
         if verdict == protect.FREE:

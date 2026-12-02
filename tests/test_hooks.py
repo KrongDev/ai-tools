@@ -477,6 +477,11 @@ class HooksTest(KitCase):
         self.assertIn("PYTHON-RAN", self.write_wrapper(
             {"file_path": "/tmp/kit-home/items/W001.md"}, "/tmp/x",
             dict(env, GEON_KIT_HOME="/tmp/kit-home"))[1])
+        self.assertIn("PYTHON-RAN", self.write_wrapper(
+            {"file_path": "/tmp/x/.GEON-KIT/items/W001/waivers.md"}, "/tmp/x", env)[1])
+        self.assertIn("PYTHON-RAN", self.write_wrapper(
+            {"file_path": "/tmp/fake-home/kit/items/W001.md"}, "/tmp/x",
+            dict(env, HOME="/tmp/fake-home", GEON_KIT_HOME="~/kit"))[1])
 
     def test_pre_write_wrapper_denies_a_command_owned_record(self):
         """감싸는 sh를 거쳐도 명령 전용 기록은 막힌다."""
@@ -485,3 +490,48 @@ class HooksTest(KitCase):
             self.repo, dict(os.environ, GEON_KIT_HOME=str(self.home)))
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_edit_whose_old_string_is_not_literally_in_an_append_only_record_is_denied(self):
+        """덧붙이기 전용 기록에서 old_string이 글자 그대로 없으면 막는다(도구는 따옴표·줄바꿈을 맞춰 고쳐 쓸 수 있다)."""
+        qa = self.write(".geon-kit/items/W001/units/U1/qa.md",
+                        '## Attempt 1 — 2026-11-24 — FAIL\n\n- 결과: "FAIL"\n')
+        decision, reason = self.write_decision("Edit", {
+            "file_path": str(qa), "old_string": "- 결과: “FAIL”", "new_string": "- 결과: “PASS”"})
+        self.assertEqual(decision, "deny")
+        self.assertIn("덧붙이기만", reason)
+        decision, _ = self.write_decision("MultiEdit", {"file_path": str(qa), "edits": [
+            {"old_string": '"FAIL"\n', "new_string": '"FAIL"\n\n## Attempt 2\n'},
+            {"old_string": "## Attempt 1 - 2026-11-24 - FAIL",
+             "new_string": "## Attempt 1 - 2026-11-24 - PASS"}]})
+        self.assertEqual(decision, "deny")
+        ledger = self.item_dir() / "ledger.md"
+        ledger.write_bytes("- a\r\n".encode("utf-8"))
+        decision, _ = self.write_decision("Edit", {"file_path": str(ledger), "old_string": "- a\n",
+                                                   "new_string": "- x\n"})
+        self.assertEqual(decision, "deny")
+
+    def test_dot_dot_is_folded_before_symlinks_as_the_tool_does(self):
+        """도구는 `..`를 글자로 접은 뒤 쓰므로, worktree 안 링크를 거친 `..`도 그 결과로 판정한다."""
+        worktree = self.space_file("worktrees/W001-U2")
+        (worktree / "a" / "b" / "c").mkdir(parents=True)
+        (worktree / "link").symlink_to(worktree / "a" / "b" / "c")
+        path = str(worktree / "link") + "/../../../items/W001/state.json"
+        decision, reason = self.write_decision("Write", {"file_path": path, "content": "{}\n"})
+        self.assertEqual(decision, "deny")
+        self.assertIn(str(self.item_dir() / "state.json"), reason)
+
+    def test_pre_write_wrapper_denies_a_card_named_by_geon_kit_home_alone(self):
+        """--home 없이 GEON_KIT_HOME(`~/…` 포함)만으로 개인 공간의 카드를 막는다."""
+        base = Path(tempfile.mkdtemp(prefix="hookhome-")).resolve()
+        self.addCleanup(shutil.rmtree, str(base), True)
+        if "geon-kit" in str(base).lower():
+            self.skipTest("the temp folder path holds a word the wrapper looks for")
+        card = {"file_path": str(base / "kit" / "items" / "W001.md"), "content": "x\n"}
+        for value in (str(base / "kit"), "~/kit"):
+            code, out = self.write_wrapper(card, base, dict(os.environ, HOME=str(base),
+                                                            GEON_KIT_HOME=value))
+            self.assertEqual(code, 0, value)
+            self.assertTrue(out.strip(), "no hook output for GEON_KIT_HOME=%s" % value)
+            decision = json.loads(out)["hookSpecificOutput"]
+            self.assertEqual(decision["permissionDecision"], "deny", value)
+            self.assertIn("item new / item status", decision["permissionDecisionReason"])

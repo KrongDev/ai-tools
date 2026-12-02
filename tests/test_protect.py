@@ -66,6 +66,14 @@ class ClassifyTest(KitCase):
             self.assertEqual(protect.classify(home / "guards.md")[1], "errorlog")
         self.assertFalse(home.exists())
 
+    def test_space_folder_matches_in_any_case(self):
+        """대소문자를 구분하지 않는 파일 시스템에서 `.GEON-KIT`도 같은 공간이다."""
+        self.assertEqual(
+            protect.classify(self.repo / ".GEON-KIT" / "items" / "W001" / "waivers.md"),
+            (protect.DENY, "waivers"))
+        self.assertEqual(protect.classify(self.repo / ".Geon-Kit" / "items" / "W001" / "design.md"),
+                         (protect.FREE, "record"))
+
     def test_paths_outside_any_space_are_free(self):
         """공간 밖의 경로는 판정 대상이 아니다."""
         self.assertEqual(protect.classify(self.repo / "src" / "a.py"), (protect.FREE, ""))
