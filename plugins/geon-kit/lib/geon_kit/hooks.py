@@ -238,6 +238,23 @@ def _write_target(write: dict, cwd: Path) -> Optional[Path]:
     return None if folder is None else Path(os.path.join(str(folder), path))
 
 
+def _unresolved_text(write: dict, cwd: Path, home: Optional[Path]) -> str:
+    """The text an unresolved write target is judged by. In a folder that is free to
+    write (the work tree, or a worktree its agent `cd`s into) it is the path alone,
+    unless the path climbs out with `..`; in a record folder, or one that cannot be
+    resolved, the folder stays in the text, so a variable path there still names the
+    space."""
+    path = os.path.expanduser(write["path"])
+    if os.path.isabs(path):
+        return path
+    folder = _folder(write["dir"], cwd)
+    if folder is None:
+        return _write_text(write)
+    if ".." not in Path(path).parts and protect.classify(folder, home)[0] == protect.FREE:
+        return path
+    return os.path.join(str(folder), path)
+
+
 def _names_a_space(text: str, home: Optional[Path]) -> bool:
     """Whether a write target's text points at a project space or the personal space."""
     if ".geon-kit" in text.lower() or "GEON_KIT_HOME" in text:
@@ -269,7 +286,7 @@ def _judge_writes(writes: list, cwd: Path, home: Optional[Path]) -> tuple:
     files = [_same_file(target) for target in targets if target is not None]
     for write, target in zip(writes, targets):
         if target is None:
-            text = _write_text(write)
+            text = _unresolved_text(write, cwd, home)
             if _names_a_space(text, home) and text not in unknown:
                 unknown.append(text)
             continue

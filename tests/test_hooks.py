@@ -579,6 +579,31 @@ class HooksTest(KitCase):
         self.assertIn("$GEON_KIT_HOME/items/W001.md",
                       self.reason('echo x > "$GEON_KIT_HOME/items/W001.md"'))
 
+    def test_bash_unresolved_target_in_a_worktree_is_silent(self):
+        """worktree에서 cd로 시작하는 명령의 변수 대상은 경로만 보고 판정한다. 폴더가 기록 공간
+        안이거나 경로가 `..`로 올라가면 여전히 묻는다."""
+        worktree = self.space_file("worktrees/W001-U2")
+        (worktree / "src").mkdir(parents=True)
+        for command in (f"cd '{worktree}' && T=$(mktemp -d) && cp -r src \"$T\" && rm -rf \"$T\"",
+                        f"cd '{worktree}' && python3 -m pytest -q > \"$(mktemp)\" 2>&1",
+                        f"cd '{worktree}' && make > \"$TMPDIR/build.log\" 2>&1",
+                        f"cd '{worktree}' && for f in src/*.py; do sed -i '' 's/a/b/' \"$f\"; done"):
+            self.assertEqual(self.pre_bash(command), (0, None), command)
+        self.assertIn("풀 수 없습니다", self.reason('cd .geon-kit/items/W001 && echo x >> "$F"'))
+        self.assertIn("풀 수 없습니다", self.reason(
+            'echo x >> "$F"', cwd=self.write(".geon-kit/items/W001/ledger.md", "- a\n").parent))
+        self.assertIn("풀 수 없습니다", self.reason(
+            f"cd '{worktree}' && echo x > \"$T/../../items/W001/state.json\""))
+
+    def test_bash_double_bracket_argument_does_not_hide_a_write(self):
+        """인자로 쓴 `[[`가 기록 쓰기를 숨기지 못한다."""
+        self.assertIn("waiver add", self.reason(
+            "echo '[[' >> .geon-kit/items/W001/waivers.md", expect="deny"))
+
+    def test_bash_bsd_sed_suffix_is_not_read_as_a_file(self):
+        """BSD `sed -i .bak 's/.geon-kit/x/' .gitignore`의 스크립트를 파일로 읽어 막지 않는다."""
+        self.assertEqual(self.pre_bash("sed -i .bak 's/.geon-kit/x/' .gitignore"), (0, None))
+
     def test_bash_commit_and_write_denials_are_reported_together(self):
         """커밋 거부와 쓰기 거부가 함께 있으면 deny 하나에 이유를 모두 담는다."""
         item = self.ready_item()

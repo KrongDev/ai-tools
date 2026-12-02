@@ -147,10 +147,13 @@ class _Command:
         self.operator = operator
 
     def testing(self) -> bool:
-        """Inside `[[ … ]]`, where `<` and `>` compare strings."""
-        if "[[" not in self.words:
-            return False
-        return "]]" not in self.words[len(self.words) - self.words[::-1].index("[["):]
+        """Inside `[[ … ]]`, where `<` and `>` compare strings. `[[` is reserved only in
+        command position (after prefix words such as `!`, `if`, `while`); elsewhere it
+        is an argument."""
+        k = 0
+        while k < len(self.words) and self.words[k] in _PREFIXES:
+            k += 1
+        return self.words[k:k + 1] == ["[["] and "]]" not in self.words[k + 1:]
 
     def end(self, events: list) -> None:
         self.end_word()
@@ -766,8 +769,26 @@ def _getopt(args: list, short_values: str, long_values: tuple) -> tuple:
 def _sed_files(args: list) -> list:
     """The files `sed` edits in place: none without `-i`/`--in-place`; every operand
     when the script comes from `-e`/`-f`, else every operand after the first (the
-    script). `-i` keeps an attached suffix; the next word is its suffix only when
-    empty (BSD `sed -i ''`), since GNU sed reads a separate word as the script."""
+    script)."""
+    in_place, scripted, operands = _sed_read(args)
+    if not in_place:
+        return []
+    return operands if scripted else operands[1:]
+
+
+def _bsd_suffix(word: str, after: list) -> bool:
+    """Whether the word after a bare `-i` is BSD sed's backup suffix rather than GNU
+    sed's script: an empty word (`sed -i ''`), or a `.name` without `/` followed by a
+    script and a file (`sed -i .bak SCRIPT FILE`; a GNU script cannot start with `.`)."""
+    if word == "":
+        return True
+    return (word.startswith(".") and "/" not in word
+            and len(_sed_read(after, suffixes=False)[2]) >= 2)
+
+
+def _sed_read(args: list, suffixes: bool = True) -> tuple:
+    """(in place, script given by -e/-f, operands) of `sed` arguments; a separate word
+    after a bare `-i` is read as a BSD suffix only when `suffixes`."""
     in_place, scripted, operands, i, reading = False, False, [], 0, True
     while i < len(args):
         arg = args[i]
@@ -786,7 +807,8 @@ def _sed_files(args: list) -> list:
                 flag, rest = arg[k], arg[k + 1:]
                 if flag in "iI":
                     in_place = True
-                    if not rest and args[i + 1:i + 2] == [""]:
+                    if suffixes and not rest and i + 1 < len(args) \
+                            and _bsd_suffix(args[i + 1], args[i + 2:]):
                         i += 1
                     break
                 if flag in "efl":
@@ -796,9 +818,7 @@ def _sed_files(args: list) -> list:
         else:
             operands.append(arg)
         i += 1
-    if not in_place:
-        return []
-    return operands if scripted else operands[1:]
+    return in_place, scripted, operands
 
 
 # ---- geon-kit commands ----

@@ -313,6 +313,14 @@ class WritesTest(unittest.TestCase):
         self.assertEqual(self.writes('[[ "$a" > b ]] && echo y'), [])
         self.assertEqual(self.writes("(( n > 2 )) && echo y"), [])
         self.assertEqual(self.writes('[[ -n "$a" ]] > out.txt'), [("out.txt", "overwrite", None)])
+        self.assertEqual(self.writes("if [[ a > b ]]; then echo y; fi"), [])
+        self.assertEqual(self.writes('! [[ "[[" > b ]]'), [])
+
+    def test_double_bracket_word_outside_command_position_is_not_a_test(self):
+        """`[[`는 명령 자리에서만 예약어다. 인자로 쓴 `[[` 뒤의 `>`는 방향 바꾸기다."""
+        self.assertEqual(self.writes("echo '[[' >> .geon-kit/items/W001/waivers.md"),
+                         [(".geon-kit/items/W001/waivers.md", "append", None)])
+        self.assertEqual(self.writes("printf '%s\\n' [[ x > out.txt"), [("out.txt", "overwrite", None)])
 
     def test_sed_forms(self):
         """sed는 -i가 있을 때만 쓰고, 스크립트가 아닌 인자만 파일이다."""
@@ -323,6 +331,20 @@ class WritesTest(unittest.TestCase):
         self.assertEqual(self.writes("sed 1d a -i"), [("a", "overwrite", None)])
         self.assertEqual(self.writes("sed --in-place=.bak --expression=1d a"),
                          [("a", "overwrite", None)])
+
+    def test_bsd_sed_suffix_word(self):
+        """BSD `sed -i .bak SCRIPT FILE`: 점으로 시작하는 다음 단어는 뒤에 피연산자가 둘 이상일 때 접미사다."""
+        self.assertEqual(self.writes("sed -i .bak 's/.geon-kit/x/' .gitignore"),
+                         [(".gitignore", "overwrite", None)])
+        self.assertEqual(self.writes("sed -I .orig -n 's/a/b/p' a b"),
+                         [("a", "overwrite", None), ("b", "overwrite", None)])
+        # GNU reads these words as files, so they stay files.
+        self.assertEqual(self.writes("sed -i .x -e 1d f"),
+                         [(".x", "overwrite", None), ("f", "overwrite", None)])
+        self.assertEqual(self.writes("sed -i .geon-kit/items/W001/state.json -e 1d f"),
+                         [(".geon-kit/items/W001/state.json", "overwrite", None),
+                          ("f", "overwrite", None)])
+        self.assertEqual(self.writes("sed -i .hidden f"), [("f", "overwrite", None)])
 
     def test_cp_mv_rm_forms(self):
         """cp·mv의 -t 폴더, 값을 받는 옵션, `--` 뒤의 인자."""
