@@ -280,8 +280,36 @@ def _creates(write: dict, target: Path, files: list) -> bool:
             and files.count(_same_file(target)) == 1)
 
 
+def _source_name(source: str) -> Optional[str]:
+    """The name a `cp`/`mv` source gets inside a destination folder; None when it
+    cannot be read from the text (a variable, or a trailing `/`, which BSD `cp -r`
+    reads as "the folder's contents")."""
+    if _unresolvable(source) or source.endswith("/"):
+        return None
+    name = os.path.basename(source)
+    return None if name in ("", ".", "..") else name
+
+
+def _into_folders(writes: list, cwd: Path) -> list:
+    """`writes` with each `cp`/`mv` into an existing folder replaced by the files it
+    puts there (`<folder>/<source name>`), so that the files are judged rather than the
+    folder. When a source name cannot be read, the folder itself stays the target."""
+    out = []
+    for write in writes:
+        sources = write.get("sources") or []
+        names = [_source_name(source) for source in sources]
+        target = _write_target(write, cwd) if sources and None not in names else None
+        if target is None or not os.path.isdir(str(target)):
+            out.append(write)
+            continue
+        out.extend(dict(write, path=os.path.join(write["path"], name), sources=None)
+                   for name in names)
+    return out
+
+
 def _judge_writes(writes: list, cwd: Path, home: Optional[Path]) -> tuple:
     denials, unknown = [], []
+    writes = _into_folders(writes, cwd)
     targets = [_write_target(write, cwd) for write in writes]
     files = [_same_file(target) for target in targets if target is not None]
     for write, target in zip(writes, targets):

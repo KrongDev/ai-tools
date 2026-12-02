@@ -357,6 +357,18 @@ class WritesTest(unittest.TestCase):
                          [("-x", "delete", None), (".geon-kit", "delete", None)])
         self.assertEqual(self.writes("sudo rm -rf .geon-kit"), [(".geon-kit", "delete", None)])
 
+    def test_cp_mv_destination_keeps_its_sources(self):
+        """cp·mv의 대상에는 원본 목록이 붙는다(대상이 폴더면 훅이 그 안의 파일로 판정). `-T`는
+        대상을 파일로 다루므로 붙이지 않고, 다른 쓰기에는 없다."""
+        def sources(command):
+            return [w["sources"] for w in shellparse.find(command)["writes"]]
+        self.assertEqual(sources("cp x.md y.md"), [["x.md"]])
+        self.assertEqual(sources("cp -r a b -t dest"), [["a", "b"]])
+        self.assertEqual(sources("mv a b dest/"), [None, None, ["a", "b"]])
+        self.assertEqual(sources("cp -T a dest"), [None])
+        self.assertEqual(sources("mv --no-target-directory a dest"), [None, None])
+        self.assertEqual(sources("echo x > a; tee b < a; rm c"), [None, None, None])
+
     def test_reading_a_file_is_not_a_write(self):
         """기록을 읽기만 하는 명령은 쓰기로 세지 않는다."""
         for command in ("cat .geon-kit/items/W001/state.json",

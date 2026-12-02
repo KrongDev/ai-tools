@@ -45,11 +45,13 @@ def find(command: str) -> dict:
     - `waivers`: `{"item", "target", "reason"}` for each `waiver add`.
     - `discards`: `{"item", "unit", "dir"}` for each `unit discard`.
     - `resets`: `{"item", "unit"}` for each `unit unblock … --reset-rounds`.
-    - `writes`: `{"path", "mode", "dir"}` for each file an output redirection, `tee`,
-      `sed -i`, `cp`, `mv` or `rm` writes (`mode` "append", "overwrite" or
-      "delete"); `path` as written after the line's own assignments, `dir` the
-      folder the command runs in as for `commits`. In order, a file written twice
-      listed twice. Not gated: the hook judges each path itself.
+    - `writes`: `{"path", "mode", "dir", "sources"}` for each file an output
+      redirection, `tee`, `sed -i`, `cp`, `mv` or `rm` writes (`mode` "append",
+      "overwrite" or "delete"); `path` as written after the line's own assignments,
+      `dir` the folder the command runs in as for `commits`; `sources` the files a
+      `cp`/`mv` destination receives (None otherwise, and with `-T`), so that a
+      destination folder can be judged by the files it gets. In order, a file
+      written twice listed twice. Not gated: the hook judges each path itself.
     - `unreadable`: the command could not be read to the end; the gated lists then
       come from the cautious fallback, and `writes` from the lines read before.
     """
@@ -686,9 +688,10 @@ def _git(argv: list, cd: Optional[str], found: dict) -> None:
 
 # ---- writes ----
 
-def _write(found: dict, path: str, mode: str, cd: Optional[str]) -> None:
+def _write(found: dict, path: str, mode: str, cd: Optional[str],
+           sources: Optional[list] = None) -> None:
     if path and path not in _DEVICES:
-        found["writes"].append({"path": path, "mode": mode, "dir": cd})
+        found["writes"].append({"path": path, "mode": mode, "dir": cd, "sources": sources})
 
 
 def _redirections(redirects: tuple, ctx: _Context, found: dict) -> None:
@@ -728,7 +731,9 @@ def _file_writes(name: str, args: list, cd: Optional[str], found: dict) -> None:
         if name == "mv":
             for path in sources:
                 _write(found, path, "delete", cd)
-        _write(found, target or "", "overwrite", cd)
+        as_file = any(flag == "-T" or _abbreviates(flag, "--no-target-directory")
+                      for flag, _ in options)
+        _write(found, target or "", "overwrite", cd, None if as_file else list(sources))
     elif name == "rm":
         for path in _getopt(args, "", ())[1]:
             _write(found, path, "delete", cd)

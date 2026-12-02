@@ -592,6 +592,25 @@ class HooksTest(KitCase):
         self.reason(f"cd '{self.repo}/.geon-kit/items/W001' && cp /tmp/x state.json",
                     cwd=self.home, expect="deny")
 
+    def test_bash_cp_mv_into_an_existing_folder_judges_the_files_inside(self):
+        """cp·mv의 대상이 이미 있는 폴더면 그 안에 생길 파일(원본 이름)로 판정한다. 그 폴더에서
+        쓸 수 없는 이름이면 지금처럼 막는다."""
+        unit = self.item_dir() / "units" / "U1"
+        unit.mkdir(parents=True)
+        for command in ("cp /tmp/fix-1.md .geon-kit/items/W001/units/U1/",
+                        "mv /tmp/fix-1.md .geon-kit/items/W001/units/U1",
+                        "cp -t .geon-kit/items/W001/units/U1 /tmp/impl.md /tmp/a/recheck-1.md",
+                        f"cd '{unit}' && cp /tmp/fix-2.md ."):
+            self.assertEqual(self.pre_bash(command), (0, None), command)
+        reason = self.reason("cp /tmp/state.json .geon-kit/items/W001/", expect="deny")
+        self.assertIn(str(self.item_dir() / "state.json"), reason)
+        self.assertIn("명령으로만 바뀝니다", reason)
+        for command in ("cp -t .geon-kit/items/W001/units/U1 /tmp/impl.md /tmp/brief.md",
+                        "cp -r /tmp/notes/ .geon-kit/items/W001/units/U1/",
+                        'cp "$F" .geon-kit/items/W001/units/U1/',
+                        "cp /tmp/fix-1.md .geon-kit/items/W001/units/U9/"):
+            self.reason(command, expect="deny")
+
     def test_bash_unresolved_variable_target(self):
         """풀리지 않은 변수 대상은 .geon-kit을 가리킬 때만 묻는다."""
         self.assertEqual(self.pre_bash('echo x > "$OUT"'), (0, None))
