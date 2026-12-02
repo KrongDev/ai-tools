@@ -420,7 +420,6 @@ def pre_write(args) -> int:
         named = tool_input.get("file_path") or tool_input.get("notebook_path")
         if not isinstance(named, str) or not named:
             return 0
-        text = named
         text = os.path.join(str(data.get("cwd") or ""), os.path.expanduser(named))
         # The tools fold `..` in the text before writing, so the guard does too, before
         # `classify` resolves symbolic links.
