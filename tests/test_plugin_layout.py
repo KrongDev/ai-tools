@@ -20,7 +20,7 @@ class LayoutTest(unittest.TestCase):
     def test_launcher_prints_version(self):
         done = subprocess.run([sys.executable, str(PLUGIN / "bin" / "geon-kit"), "--version"],
                               capture_output=True, text=True)
-        self.assertEqual(done.stdout.strip(), "geon-kit 0.1.0")
+        self.assertEqual(done.stdout.strip(), "geon-kit 0.2.0")
 
     def test_hooks_manifest(self):
         hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text())["hooks"]

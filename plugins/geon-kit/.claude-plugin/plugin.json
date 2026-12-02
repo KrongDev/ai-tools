@@ -1,6 +1,6 @@
 {
   "name": "geon-kit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Work-flow kit: cards, units, QA gates and recurrence guards for Claude Code",
   "author": {
     "name": "geon"

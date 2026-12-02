@@ -14,3 +14,4 @@ description: Use when starting any session where geon-kit is installed — the s
 7. Speak to the user in Korean.
 8. When the user orders work (`/geon-kit:order`, a message that points at a card number, or a yes to `주문으로 진행할까요?`), follow the `order` skill, and never run another design, plan or execution flow on top of the same work.
 9. When a request that was not called an order looks like feature development, ask one line before doing anything else: `주문으로 진행할까요?` Do not ask for quick requests such as questions, research, explanations or typo fixes.
+10. geon-kit's records under `.geon-kit/` and the personal space are written by its commands. A session or agent writes only `profile.md`, `design.md`, `plan.md`, `report.md`, the note files, `impl.md`, `fix-<r>.md`, `recheck-<r>.md` and `commit-hook-<r>.md`, and appends to `ledger.md` and `qa.md`. A refused write names the command to use instead.
