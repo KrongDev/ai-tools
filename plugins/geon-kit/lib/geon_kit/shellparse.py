@@ -48,8 +48,8 @@ def find(command: str) -> dict:
     - `writes`: `{"path", "mode", "dir"}` for each file an output redirection, `tee`,
       `sed -i`, `cp`, `mv` or `rm` writes (`mode` "append", "overwrite" or
       "delete"); `path` as written after the line's own assignments, `dir` the
-      folder the command runs in as for `commits`. Not gated: the hook judges each
-      path itself.
+      folder the command runs in as for `commits`. In order, a file written twice
+      listed twice. Not gated: the hook judges each path itself.
     - `unreadable`: the command could not be read to the end; the gated lists then
       come from the cautious fallback, and `writes` from the lines read before.
     """
@@ -58,7 +58,7 @@ def find(command: str) -> dict:
         _scan(command, _Context(), found, 0)
     except Exception:  # a reader bug must not make the gate silent
         _fallback(command, None, found)
-    for key in GATED + ("writes",):
+    for key in GATED:
         found[key] = _unique(found[key])
     return found
 

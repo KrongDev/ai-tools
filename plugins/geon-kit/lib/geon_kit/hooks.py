@@ -249,17 +249,35 @@ def _names_a_space(text: str, home: Optional[Path]) -> bool:
     return bool(personal) and (text == personal or text.startswith(personal + os.sep))
 
 
+def _same_file(target: Path) -> str:
+    """A key equal for two spellings of one file (`./`, `..`, links, letter case)."""
+    return os.path.realpath(str(target)).lower()
+
+
+def _creates(write: dict, target: Path, files: list) -> bool:
+    """An overwrite that only creates an append-only record: nothing is at the path yet
+    and no other write of the command (`files`: each write's `_same_file` key) touches
+    it, so no earlier content can be lost (ruling WG-R5, as `pre_write` allows creating
+    a missing record)."""
+    return (write["mode"] == "overwrite" and not os.path.lexists(str(target))
+            and files.count(_same_file(target)) == 1)
+
+
 def _judge_writes(writes: list, cwd: Path, home: Optional[Path]) -> tuple:
     denials, unknown = [], []
-    for write in writes:
-        target = _write_target(write, cwd)
+    targets = [_write_target(write, cwd) for write in writes]
+    files = [_same_file(target) for target in targets if target is not None]
+    for write, target in zip(writes, targets):
         if target is None:
             text = _write_text(write)
             if _names_a_space(text, home) and text not in unknown:
                 unknown.append(text)
             continue
         verdict, kind = protect.classify(target, home)
-        if verdict == protect.DENY or (verdict == protect.APPEND and write["mode"] != "append"):
+        if verdict == protect.APPEND and (write["mode"] == "append"
+                                          or _creates(write, target, files)):
+            continue
+        if verdict in (protect.DENY, protect.APPEND):
             reason = protect.deny_reason(target, kind)
             if reason not in denials:
                 denials.append(reason)
@@ -272,9 +290,10 @@ def _judge_writes(writes: list, cwd: Path, home: Optional[Path]) -> tuple:
 
 def _write_reasons(writes: list, cwd: Path, home: Optional[Path]) -> tuple:
     """(deny reasons, ask reasons) for the files a Bash command writes: a command-owned
-    record, or an append-only one written other than by appending, is denied; a target
-    left unresolved asks only when its text names a geon-kit space. On an internal
-    error it asks when a target points at a space, and stays silent otherwise."""
+    record is denied, and so is an append-only one written other than by appending,
+    unless the write only creates it; a target left unresolved asks only when its text
+    names a geon-kit space. On an internal error it asks when a target points at a
+    space, and stays silent otherwise."""
     try:
         return _judge_writes(writes, cwd, home)
     except Exception as exc:

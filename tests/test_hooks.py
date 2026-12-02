@@ -528,11 +528,28 @@ class HooksTest(KitCase):
         self.assertIn("geon-kit waiver add", reason)
 
     def test_bash_append_to_ledger_is_silent_but_overwrite_is_denied(self):
-        """ledger.md는 >>로 덧붙이면 조용하고, >로 고쳐 쓰면 막는다."""
+        """ledger.md는 >>로 덧붙이면 조용하고, 이미 있는 ledger.md를 >로 고쳐 쓰면 막는다."""
         self.assertEqual(self.pre_bash("cat >> .geon-kit/items/W001/ledger.md <<'EOF'\n- a\nEOF"),
                          (0, None))
+        self.write(".geon-kit/items/W001/ledger.md", "# 진행 기록 — W001\n")
         reason = self.reason("echo a > .geon-kit/items/W001/ledger.md", expect="deny")
         self.assertIn("덧붙이기만", reason)
+
+    def test_bash_creating_a_missing_append_only_record_is_silent(self):
+        """아직 없는 qa.md를 >로 만드는 것은 조용하다. 이미 있거나, 같은 명령의 다른 쓰기가
+        같은 파일을 가리키거나, 지우는 것은 막는다(WG-R5)."""
+        qa = ".geon-kit/items/W001/units/U1/qa.md"
+        create = f"cat > {qa} <<'EOF'\n## Attempt 1 — 2026-12-02 — PASS\nEOF"
+        self.assertEqual(self.pre_bash(create), (0, None))
+        self.assertEqual(self.pre_bash(f"echo a | tee '{self.repo}/{qa}'"), (0, None))
+        for command in (f"echo a >> {qa}; echo b > {qa}",
+                        f"echo a > {qa}; echo b > ./{qa}",
+                        f"cd .geon-kit/items/W001 && echo a > units/U1/qa.md; "
+                        f"echo b >> '{self.repo}/{qa}'",
+                        f"rm -f {qa}"):
+            self.assertIn("덧붙이기만", self.reason(command, expect="deny"), command)
+        self.write(qa, "## Attempt 1 — 2026-12-02 — FAIL\n")
+        self.assertIn("덧붙이기만", self.reason(create, expect="deny"))
 
     def test_bash_writes_to_flow_records_are_silent(self):
         """흐름이 Bash로 쓰는 기록(design.md, qa.md에 덧붙이기)은 아무것도 묻지 않는다."""

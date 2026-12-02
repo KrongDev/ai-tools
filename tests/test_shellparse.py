@@ -361,6 +361,11 @@ class WritesTest(unittest.TestCase):
         """writes는 커밋·push 판정의 GATED에 들어가지 않는다."""
         self.assertNotIn("writes", shellparse.GATED)
 
+    def test_repeated_writes_to_one_file_are_all_kept(self):
+        """같은 파일을 두 번 쓰면 두 번 모두 남긴다(훅이 같은 명령 안의 다른 쓰기를 센다)."""
+        self.assertEqual(self.writes("echo a > q.md; echo b > q.md"),
+                         [("q.md", "overwrite", None), ("q.md", "overwrite", None)])
+
 
 if __name__ == "__main__":
     unittest.main()
