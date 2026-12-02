@@ -16,6 +16,34 @@ class CaptureTest(KitCase):
         self.assertTrue(text.endswith("EXIT_CODE=3\n"))
         self.assertIn("EXIT_CODE=3", out)
 
+    def test_capture_out_refuses_a_geon_kit_record(self):
+        """capture --out은 기록 공간에서 evidence/ 밖의 기록(waivers.md, qa.md, state.json)을
+        덮어쓰지 않는다. 명령을 돌리지 않고 파일을 그대로 둔다(WG-R8)."""
+        item = self.ready_item()
+        folder = self.item_dir(item)
+        self.profile()
+        for target in (folder / "waivers.md", folder / "units" / "U1" / "qa.md",
+                       folder / "state.json"):
+            before = target.read_bytes() if target.exists() else None
+            for args in (("--", "echo x"), ("--check", "test")):
+                code, out, err = self.cli("capture", "--out", str(target), *args)
+                self.assertEqual(code, 2, (target, args, err))
+                self.assertIn("geon-kit: --out names a geon-kit record: %s" % target, err)
+                self.assertIn("evidence/", err)
+                self.assertEqual(out, "")
+                self.assertEqual(target.read_bytes() if target.exists() else None, before, target)
+
+    def test_capture_out_accepts_evidence_and_paths_outside_the_space(self):
+        """단위와 작업 폴더의 evidence/, 그리고 기록 공간 밖의 경로에는 그대로 쓴다."""
+        item = self.ready_item()
+        folder = self.item_dir(item)
+        for target in (folder / "units" / "U1" / "evidence" / "qa-1-test.txt",
+                       folder / "evidence" / "integration-test.txt",
+                       self.tmp / "elsewhere" / "out.txt"):
+            code, _, err = self.cli("capture", "--out", str(target), "--", "echo ok")
+            self.assertEqual(code, 0, (target, err))
+            self.assertEqual(target.read_text(encoding="utf-8"), "ok\nEXIT_CODE=0\n")
+
     def test_capture_vector_form_and_missing_command(self):
         f = self.tmp / "v.txt"
         self.assertEqual(self.cli("capture", "--out", str(f), "--", "git", "--version")[0], 0)

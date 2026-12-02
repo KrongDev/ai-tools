@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
 from collections import deque
 from pathlib import Path
 
-from . import GeonKitError, gitutil, paths, profile, state
+from . import GeonKitError, gitutil, paths, profile, protect, state
 
 TAIL_LINES = 15
 
@@ -50,11 +51,23 @@ def tail(out: Path, lines: int = TAIL_LINES) -> str:
     return "\n".join(rows[-lines:])
 
 
+def _refuse_record(out: Path, home) -> None:
+    """Inside a geon-kit space `--out` may only name an `evidence/` folder (or a path
+    the session may write anyway), so that capture cannot overwrite a record such as
+    `waivers.md` or `qa.md` (ruling WG-R8). `baseline run` calls `run` directly."""
+    target = Path(os.path.abspath(str(out)))
+    verdict, kind = protect.classify(target, Path(home).expanduser() if home else None)
+    if verdict != protect.FREE and kind != "evidence":
+        raise GeonKitError("--out names a geon-kit record: %s; capture output goes under "
+                           "an evidence/ folder" % target, 2)
+
+
 def _capture(args) -> int:
     command = list(args.command)
     if command[:1] == ["--"]:
         command = command[1:]
     out = Path(args.out)
+    _refuse_record(out, args.home)
     if args.check is not None:
         if command:
             raise GeonKitError("--check and a command after -- cannot be used together", 2)
