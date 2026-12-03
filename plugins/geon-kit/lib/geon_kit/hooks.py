@@ -282,9 +282,12 @@ def _creates(write: dict, target: Path, files: list) -> bool:
 
 def _source_name(source: str) -> Optional[str]:
     """The name a `cp`/`mv` source gets inside a destination folder; None when it
-    cannot be read from the text (a variable, or a trailing `/`, which BSD `cp -r`
-    reads as "the folder's contents")."""
-    if _unresolvable(source) or source.endswith("/"):
+    cannot be read from the text: a variable, a trailing `/` (BSD `cp -r` reads it as
+    "the folder's contents"), or anything the shell may expand into other names (a
+    brace, which can open before a `/` and end in any record's name, a glob, a `~`
+    not at the start)."""
+    if (_unresolvable(source) or source.endswith("/")
+            or any(char in source for char in "{*?[") or "~" in source[1:]):
         return None
     name = os.path.basename(source)
     return None if name in ("", ".", "..") else name

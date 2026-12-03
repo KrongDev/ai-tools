@@ -49,8 +49,8 @@ def find(command: str) -> dict:
       redirection, `tee`, `sed -i`, `cp`, `mv` or `rm` writes (`mode` "append",
       "overwrite" or "delete"); `path` as written after the line's own assignments,
       `dir` the folder the command runs in as for `commits`; `sources` the files a
-      `cp`/`mv` destination receives (None otherwise, and with `-T`), so that a
-      destination folder can be judged by the files it gets. In order, a file
+      `cp`/`mv` destination receives (None otherwise, and with `-T` or
+      `--parents`), so that a destination folder can be judged by the files it gets. In order, a file
       written twice listed twice. Not gated: the hook judges each path itself.
     - `unreadable`: the command could not be read to the end; the gated lists then
       come from the cautious fallback, and `writes` from the lines read before.
@@ -731,9 +731,11 @@ def _file_writes(name: str, args: list, cd: Optional[str], found: dict) -> None:
         if name == "mv":
             for path in sources:
                 _write(found, path, "delete", cd)
-        as_file = any(flag == "-T" or _abbreviates(flag, "--no-target-directory")
-                      for flag, _ in options)
-        _write(found, target or "", "overwrite", cd, None if as_file else list(sources))
+        # `-T` makes the destination a file and GNU `--parents` writes
+        # `<dir>/<source path>`: neither puts `<dir>/<source name>` there.
+        whole = any(flag == "-T" or _abbreviates(flag, "--no-target-directory")
+                    or _abbreviates(flag, "--parents") for flag, _ in options)
+        _write(found, target or "", "overwrite", cd, None if whole else list(sources))
     elif name == "rm":
         for path in _getopt(args, "", ())[1]:
             _write(found, path, "delete", cd)

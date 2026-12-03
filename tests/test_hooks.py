@@ -627,6 +627,27 @@ class HooksTest(KitCase):
                         "cp /tmp/fix-1.md .geon-kit/items/W001/units/U9/"):
             self.reason(command, expect="deny")
 
+    def test_bash_cp_mv_source_the_shell_may_rename_keeps_the_folder_verdict(self):
+        """셸이 마지막 이름을 바꿀 수 있는 원본(중괄호, *, ?, [, 맨 앞이 아닌 ~)은 원본 이름으로
+        판정하지 않고 폴더로 판정한다. `/` 앞에서 열린 중괄호는 waivers.md나 qa.md가 될 수 있다."""
+        (self.item_dir() / "units" / "U1").mkdir(parents=True)
+        for verb in ("cp", "mv"):
+            for command in (f"{verb} /tmp/src/{{a/waivers,b/integration-1}}.md .geon-kit/items/W001/",
+                            f"{verb} /tmp/src/{{x/qa,y/recheck-1}}.md "
+                            ".geon-kit/items/W001/units/U1/"):
+                self.reason(command, expect="deny")
+        for source in ("recheck-*.md", "recheck-?.md", "recheck-[12].md", "recheck-~1.md",
+                       "s{x,y}/recheck-1.md"):
+            self.reason(f"cp /tmp/{source} .geon-kit/items/W001/units/U1/", expect="deny")
+        self.assertEqual(self.pre_bash("cp ~/fix-1.md .geon-kit/items/W001/units/U1/"), (0, None))
+
+    def test_bash_cp_parents_keeps_the_folder_verdict(self):
+        """GNU `cp --parents`는 <폴더>/<원본 경로>에 쓰므로 원본 이름으로 판정하지 않는다."""
+        unit = self.item_dir() / "units" / "U1"
+        unit.mkdir(parents=True)
+        self.reason(f"cd /tmp/src && cp --parents earlier-fixes-1/fix-1.md '{unit}/'",
+                    expect="deny")
+
     def test_bash_unresolved_variable_target(self):
         """풀리지 않은 변수 대상은 .geon-kit을 가리킬 때만 묻는다."""
         self.assertEqual(self.pre_bash('echo x > "$OUT"'), (0, None))

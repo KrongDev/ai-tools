@@ -367,6 +367,8 @@ class WritesTest(unittest.TestCase):
         self.assertEqual(sources("mv a b dest/"), [None, None, ["a", "b"]])
         self.assertEqual(sources("cp -T a dest"), [None])
         self.assertEqual(sources("mv --no-target-directory a dest"), [None, None])
+        self.assertEqual(sources("cp --parents a/b dest"), [None])
+        self.assertEqual(sources("cp --pa -t dest a/b"), [None])
         self.assertEqual(sources("echo x > a; tee b < a; rm c"), [None, None, None])
 
     def test_reading_a_file_is_not_a_write(self):
