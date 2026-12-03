@@ -66,7 +66,7 @@ Everywhere else you do not stop and you do not ask. Between phases, between unit
 
 `KIT` exits 0 on success, 1 when it refuses (one line on stderr says why, and a refused command changed nothing), 2 on a usage error, and 3 when a person has to decide. On exit 1 or 2, read the message: the step you are in names the refusals it expects and what each one means; for any other, correct your command or your record and run it again. On exit 3, open `references/blocked.md` and handle the situation there; never work around it.
 
-`KIT capture` is the exception: it exits with the exit code of the check it ran (also the last line of its output, `EXIT_CODE=<n>`), so a 1, 2 or 3 from it is the check's result, read from the output, not a refusal, a usage error or a stop.
+`KIT capture` is the exception: it exits with the exit code of the check it ran (also the last line of its output, `EXIT_CODE=<n>`), so a 1, 2 or 3 from it is the check's result, read from the output, not a refusal, a usage error or a stop. A `geon-kit:` line with no `EXIT_CODE=` line is different: capture refused the command itself (for example an `--out` outside an `evidence/` folder) and ran no check; fix the command and run it again.
 
 ## Dispatching the agents
 
