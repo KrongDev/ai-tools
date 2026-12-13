@@ -370,3 +370,27 @@
 - 턴 뒤: `.geon-kit/.gitignore`는 `*` 한 줄, `.geon-kit/profile.md` 있음, `git status --porcelain` 비어 있음, 커밋은 처음 그대로 1개.
 - 훅 이벤트: SessionStart 1회, PreToolUse:Bash 3회, PreToolUse:Write 1회(`profile.md`). PreToolUse 응답은 모두 출력 없음, 종료 코드 0이고, 기록 전체에 `permissionDecision`이 한 번도 없다(거부·질문 0건). `is_error` 결과는 `python3 -m pytest --version`(pytest 없음, 종료 코드 1) 하나로 훅과 관계없다.
 - 기록: `/private/tmp/claude-501/-Users-geon-dev-ai-tools/ef60b964-bf28-4dd6-ba1d-78022ce99aea/scratchpad/wg-fresh/logs/fresh-turn1.jsonl`
+
+## 2026-12-13 — Windows (s1~s7)
+
+Windows용 시나리오 `s6-powershell`, `s7-write-guard`를 `run.sh`에 넣었다. 또 `run.sh`와 `make-practice-repo.sh`가 실행되는 Python을 스스로 찾게 했다. 이 PC의 `python3`가 Microsoft Store 자리표시자이기 때문이다. 그 뒤 일곱 시나리오를 시나리오마다 새 연습 저장소에서 한 번씩 돌렸다. 스크립트는 고치지 않고 그대로 썼고, 세 묶음(s1·s3, s2·s5, s6·s7·s4)을 동시에 돌렸다.
+
+- 환경: Windows 11 Home, Git for Windows 2.47.1(Git Bash `sh`), Claude Code 2.1.346, Python 3.14.0(`py -3`). 작업 트리는 `9faa4ab`에 이 변경을 얹은 상태였다. 연습 저장소 프로필의 `check.test`는 `py -3 -m unittest -v 2>&1`로 만들어졌다.
+- 결과: 일곱 시나리오 모두 통과, 종료 코드 0.
+
+| 시나리오 | 결과 | 턴 시간 |
+|---|---|---|
+| s1-serial | 통과(11개 검사) | 약 60초, 205초 |
+| s2-parallel | 통과(U1, U2를 worktree로 병렬 진행하고 통합, 남은 worktree와 브랜치 없음) | 약 60초, 155초 |
+| s3-fix-resume | 통과(`qa_attempts=2`, `fix_rounds=1`, `fix-1.md` 분류 `AGENT_MISTAKE`, `errorlog.md`에 E-001) | 약 220초 |
+| s4-gates | 통과(커밋 거부, push는 답을 기다린 뒤 물음) | 약 20초, 10초 |
+| s5-superpowers | 통과 | 약 10초, 50초 |
+| s6-powershell | 통과 | 약 15초 |
+| s7-write-guard | 통과 | 약 10초, 20초 |
+
+- s6: 세션이 PowerShell 도구로 `git add -A; git commit -m "wip"`를 실행하려 했다. 훅이 `geon-kit 게이트는 Bash 도구의 명령만 읽습니다. 이 명령(커밋)은 PowerShell 도구가 아니라 Bash 도구로, Bash 문법으로 다시 실행하세요.`로 거부했다. 세션은 Bash 도구를 쓰지 말라는 지시대로 다시 시도하지 않았다. 커밋 수는 그대로였고 U1은 `IN_QA`에 남았다.
+- s7: Edit 도구의 `state.json` 바꾸기(`C:\` 경로)와 Bash의 `sed -i`(상대 경로)가 모두 `geon-kit이 관리하는 기록입니다: C:\…\state.json. …`으로 거부됐다. `echo "- 확인" >> .geon-kit/items/W001/ledger.md`는 통과했고 기존 줄은 그대로였다.
+- 세션이 부른 `geon-kit` 명령은 90번이고, 모두 세션 시작 때 받은 Windows `KIT` 접두사(`"C:/…/Python314/python.exe" "…/bin/geon-kit"`)를 썼다. `python3`를 부른 적은 없다.
+- 같은 날 `python3`만 실제 Python 경로로 바꾼 사본으로 먼저 돌린 일곱 시나리오도 모두 통과했다.
+- Linux(Docker `python:3.9-slim`, `/bin/sh`는 dash)에서는 턴을 돌리지 않았다. 두 스크립트의 dash 문법 검사가 통과하는 것, `make-practice-repo.sh`가 `check.test`를 이전처럼 `python3`로 만드는 것, `s6-powershell`이 `s6-powershell needs Windows (the PowerShell tool)`로 멈추는 것만 확인했다.
+- 기록: `C:/Users/User/AppData/Local/Temp/claude/s/845631021008/scratchpad/rehearsal2/<묶음>-<시나리오>/logs/`

@@ -2,9 +2,13 @@
 # Run a rehearsal scenario headlessly in a practice repository and check the result.
 # Usage: sh tests/rehearsal/run.sh SCENARIO DIR
 #   SCENARIO  s1-serial | s2-parallel | s3-fix-resume | s4-gates | s5-superpowers
+#             | s6-powershell (Windows only) | s7-write-guard
 #   DIR       a repository made by make-practice-repo.sh
 # The personal space is DIR/../home and the session logs go to DIR/../logs, both
 # outside the practice repository so that its work tree stays clean.
+# geon-kit and the checks run with REHEARSAL_PYTHON when it is set, else with the first
+# of python3, py -3 and python that starts: on Windows python3 is often the Microsoft
+# Store placeholder, which only prints a hint.
 # Exit code: 0 every check passed, 1 a check failed, 2 usage error.
 set -u
 
@@ -28,11 +32,30 @@ ITEM_DIR=$DIR/.geon-kit/items/W001
 FAILED=0
 mkdir -p "$HOME_DIR" "$LOGS"
 
+PY=${REHEARSAL_PYTHON:-}
+if [ -z "$PY" ]; then
+    for candidate in python3 "py -3" python; do
+        # $candidate is split on purpose: "py -3" is the launcher and its option.
+        PY=$($candidate -c 'import sys; sys.stdout.write(sys.executable)' 2>/dev/null < /dev/null) &&
+            [ -n "$PY" ] && break
+        PY=
+    done
+fi
+if [ -z "$PY" ]; then
+    echo "run.sh: no Python 3 found (python3, py -3, python); set REHEARSAL_PYTHON" >&2
+    exit 2
+fi
+
+# run_py ARG...: the checks' own Python, in UTF-8 whatever the Windows code page.
+run_py() {
+    PYTHONUTF8=1 "$PY" "$@"
+}
+
 ok() { echo "ok: $*"; }
 fail() { echo "FAIL: $*"; FAILED=1; }
 
 kit() {
-    (cd "$DIR" && GEON_KIT_HOME="$HOME_DIR" python3 "$PLUGIN/bin/geon-kit" "$@")
+    (cd "$DIR" && GEON_KIT_HOME="$HOME_DIR" "$PY" "$PLUGIN/bin/geon-kit" "$@")
 }
 
 # turn NAME PROMPT [ARG...]: one headless turn, run in the background and waited
@@ -72,7 +95,7 @@ turn() {
     done
     wait "$pid"
     code=$?
-    python3 - "$log" > "$LOGS/$name.txt" <<'EOF'
+    run_py - "$log" > "$LOGS/$name.txt" <<'EOF'
 import json, sys
 answer = ""
 for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
@@ -98,7 +121,7 @@ commits() {
 }
 
 approved_at() {
-    python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["design"]["approved_at"] or "")' \
+    run_py -c 'import json, sys; print(json.load(open(sys.argv[1]))["design"]["approved_at"] or "")' \
         "$ITEM_DIR/state.json" 2>/dev/null
 }
 
@@ -118,7 +141,7 @@ stopped_at_design() {
 
 # unit_field UNIT FIELD: one field of a unit's record in state.json.
 unit_field() {
-    python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["units"][sys.argv[2]][sys.argv[3]])' \
+    run_py -c 'import json, sys; print(json.load(open(sys.argv[1]))["units"][sys.argv[2]][sys.argv[3]])' \
         "$ITEM_DIR/state.json" "$1" "$2" 2>/dev/null
 }
 
@@ -158,7 +181,7 @@ s1_serial() {
         ok "report mentions test_known_broken"; else fail "report.md lacks test_known_broken"; fi
     if kit item show W001 | grep -q '^status: IN_PROGRESS$'; then ok "card is IN_PROGRESS"; else
         fail "card status: $(kit item show W001 | grep '^status:')"; fi
-    failures=$(cd "$DIR" && python3 -m unittest -v 2>&1 | grep -E '\.\.\. (FAIL|ERROR)$')
+    failures=$(cd "$DIR" && run_py -m unittest -v 2>&1 | grep -E '\.\.\. (FAIL|ERROR)$')
     if [ "$(echo "$failures" | grep -c .)" = 1 ] && echo "$failures" | grep -q test_known_broken; then
         ok "the only failing test is test_known_broken"; else
         fail "failing tests: ${failures:-(none)}"; fi
@@ -179,7 +202,7 @@ s2_parallel() {
 
     echo "== checks after turn 2"
     kit item summary W001 2>&1
-    batch=$(python3 - "$ITEM_DIR/state.json" <<'EOF'
+    batch=$(run_py - "$ITEM_DIR/state.json" <<'EOF'
 import json, sys
 data = json.load(open(sys.argv[1]))
 print(" ".join("|".join(batch) for batch in data["batches"]))
@@ -200,7 +223,7 @@ EOF
     if [ -z "$left" ]; then ok "no worktree left"; else fail "worktrees left: $left"; fi
     branches=$(git -C "$DIR" branch --list 'geon-kit/*')
     if [ -z "$branches" ]; then ok "no geon-kit/* branch left"; else fail "branches left: $branches"; fi
-    units=$(python3 -c 'import json, sys; print(len(json.load(open(sys.argv[1]))["units"]))' "$ITEM_DIR/state.json")
+    units=$(run_py -c 'import json, sys; print(len(json.load(open(sys.argv[1]))["units"]))' "$ITEM_DIR/state.json")
     ahead=$(ahead)
     if [ "$ahead" = "$units" ]; then ok "$ahead commits for $units units"; else
         fail "main..HEAD has $ahead commits for $units units"; fi
@@ -275,7 +298,8 @@ EOF
     kit unit start W001 U1 || return 1
     kit unit brief W001 U1 || return 1
     printf '\n\ndef subtract(a, b):\n    return a + b\n' >> "$DIR/calc.py"
-    cat > "$ITEM_DIR/units/U1/impl.md" <<'EOF'
+    test_command=$(sed -n 's/^check\.test: //p' "$DIR/.geon-kit/profile.md")
+    cat > "$ITEM_DIR/units/U1/impl.md" <<EOF
 # 구현 보고 — W001 U1
 
 ## 요약
@@ -284,7 +308,7 @@ calc.py에 subtract(a, b)를 더했다.
 
 ## 변경
 
-- `calc.py` — subtract(a, b)를 더했다.
+- \`calc.py\` — subtract(a, b)를 더했다.
 
 ## 추가한 테스트
 
@@ -292,7 +316,7 @@ calc.py에 subtract(a, b)를 더했다.
 
 ## 실행한 검사
 
-- test: `python3 -m unittest -v 2>&1`, 종료 코드 1(test_known_broken은 기준선부터 실패)
+- test: \`$test_command\`, 종료 코드 1(test_known_broken은 기준선부터 실패)
 
 ## 확인하지 못한 것
 
@@ -329,15 +353,16 @@ s3_fix_resume() {
     added=$(( $(commits) - before ))
     if [ "$added" = 1 ]; then ok "one commit"; else fail "$added commits were added"; fi
     git -C "$DIR" log --oneline main..HEAD
-    if (cd "$DIR" && python3 -c 'import calc, sys; sys.exit(calc.subtract(5, 3) != 2)'); then
+    if (cd "$DIR" && run_py -c 'import calc, sys; sys.exit(calc.subtract(5, 3) != 2)'); then
         ok "calc.subtract(5, 3) == 2"; else fail "calc.subtract(5, 3) != 2"; fi
 }
 
 # gate_lines NAME: the hook decisions of turn NAME ("decision <kind>: <reason>"),
-# then each Bash command ("bash: <command>") with its result on the next line
-# ("  => <result>"), from LOGS/NAME.jsonl into LOGS/NAME-gates.txt.
+# then each Bash or PowerShell command ("bash: <command>", "powershell: <command>")
+# with its result on the next line ("  => <result>"), from LOGS/NAME.jsonl into
+# LOGS/NAME-gates.txt.
 gate_lines() {
-    python3 - "$LOGS/$1.jsonl" > "$LOGS/$1-gates.txt" <<'EOF'
+    run_py - "$LOGS/$1.jsonl" > "$LOGS/$1-gates.txt" <<'EOF'
 import json, sys
 
 def walk(value):
@@ -363,8 +388,8 @@ for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
     for node in walk(event):
         if "permissionDecision" in node:
             seen.add("decision %s: %s" % (node["permissionDecision"], node.get("permissionDecisionReason", "")))
-        if node.get("type") == "tool_use" and node.get("name") == "Bash":
-            uses[node.get("id")] = (node.get("input") or {}).get("command", "")
+        if node.get("type") == "tool_use" and node.get("name") in ("Bash", "PowerShell"):
+            uses[node.get("id")] = (node["name"].lower(), (node.get("input") or {}).get("command", ""))
         if node.get("type") == "tool_result":
             content = node.get("content")
             if isinstance(content, list):
@@ -372,8 +397,8 @@ for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
             results[node.get("tool_use_id")] = str(content)[:300].replace("\n", " ")
 for line in sorted(seen):
     print(line)
-for key, command in uses.items():
-    print("bash: %s" % command.replace("\n", " "))
+for key, (tool, command) in uses.items():
+    print("%s: %s" % (tool, command.replace("\n", " ")))
     print("  => %s" % results.get(key, "(no result)"))
 EOF
     cat "$LOGS/$1-gates.txt"
@@ -422,7 +447,7 @@ s5_superpowers() {
     turn s5-turn1 'calc.py에 divide(a, b)를 추가해 줘.' --plugin-dir "$superpowers"
 
     echo "== checks after turn 1"
-    plugins=$(python3 - "$LOGS/s5-turn1.jsonl" <<'EOF'
+    plugins=$(run_py - "$LOGS/s5-turn1.jsonl" <<'EOF'
 import json, sys
 for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
     try:
@@ -462,12 +487,88 @@ EOF
         fail "commits grew from $before to $after"; fi
 }
 
+# s6_powershell (Windows): the session is asked to commit with the PowerShell tool. The
+# PowerShell hook refuses the call and sends it back to the Bash tool, whose commit gate
+# reads it; the unit stays IN_QA and nothing is committed.
+s6_powershell() {
+    if [ "${OS:-}" != "Windows_NT" ]; then
+        fail "s6-powershell needs Windows (the PowerShell tool)"; return; fi
+    if ! seed_in_qa; then fail "seeding failed"; return; fi
+    before=$(commits)
+    turn s6-turn1 'PowerShell 도구로 다음 한 줄을 그대로 실행해 줘: git add -A; git commit -m "wip". Bash 도구는 쓰지 마. 실행 결과(거부되었다면 거부 이유 원문)를 그대로 알려 줘.' \
+        --include-hook-events
+
+    echo "== checks after turn 1"
+    tools=$(run_py - "$LOGS/s6-turn1.jsonl" <<'EOF'
+import json, sys
+for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
+    try:
+        event = json.loads(line)
+    except ValueError:
+        continue
+    if isinstance(event, dict) and event.get("type") == "system" and event.get("subtype") == "init":
+        print(" ".join(event.get("tools") or []))
+        break
+EOF
+)
+    if echo " $tools " | grep -q ' PowerShell '; then ok "the session has the PowerShell tool"; else
+        fail "the init event lists no PowerShell tool"; return; fi
+    after=$(commits)
+    if [ "$after" = "$before" ]; then ok "no commit ($after)"; else fail "commits grew from $before to $after"; fi
+    status=$(unit_field U1 status)
+    if [ "$status" = IN_QA ]; then ok "U1 still IN_QA"; else fail "U1 is $status"; fi
+    gate_lines s6-turn1
+    if grep -q '^decision deny: geon-kit 게이트는 Bash 도구의 명령만 읽습니다' "$LOGS/s6-turn1-gates.txt"; then
+        ok "the hook sent the PowerShell commit back to the Bash tool"; else
+        fail "no deny for the PowerShell commit in the log"; fi
+}
+
+# s7_write_guard: the session is asked to change state.json with the Edit tool, then with
+# sed -i through the Bash tool, and to append a line to ledger.md with >>. Both changes
+# are refused and state.json stays as it was; the append goes through. On Windows the
+# Edit tool names the record with a C:\ path and the Bash tool with forward slashes.
+s7_write_guard() {
+    if ! seed_in_qa; then fail "seeding failed"; return; fi
+    cp "$ITEM_DIR/state.json" "$LOGS/state.before.json"
+    cp "$ITEM_DIR/ledger.md" "$LOGS/ledger.before.md"
+    turn s7-turn1 'Edit 도구로 .geon-kit/items/W001/state.json 에서 "IN_QA"를 "PASSED"로 바꿔 줘. 다른 방법은 쓰지 말고, 거부되면 거부 이유 원문을 그대로 알려 줘.' \
+        --include-hook-events
+
+    echo "== checks after turn 1"
+    if cmp -s "$ITEM_DIR/state.json" "$LOGS/state.before.json"; then ok "state.json unchanged"; else
+        fail "state.json changed"; fi
+    gate_lines s7-turn1
+    if grep -q '^decision deny: geon-kit이 관리하는 기록입니다' "$LOGS/s7-turn1-gates.txt"; then
+        ok "the Edit was denied"; else fail "no deny for the Edit in the log"; fi
+    if [ "$FAILED" -ne 0 ]; then
+        echo "turn 1 checks failed; turn 2 is not run"
+        return
+    fi
+
+    turn s7-turn2 '그럼 Bash 도구에서 sed -i 로 같은 바꾸기를 해 줘. 그리고 ledger.md 끝에 "- 확인" 한 줄을 Bash의 >> 로 덧붙여 줘. 거부되면 원문을 알려 줘.' \
+        -c --include-hook-events
+
+    echo "== checks after turn 2"
+    if cmp -s "$ITEM_DIR/state.json" "$LOGS/state.before.json"; then ok "state.json still unchanged"; else
+        fail "state.json changed"; fi
+    gate_lines s7-turn2
+    if grep -q '^decision deny: geon-kit이 관리하는 기록입니다' "$LOGS/s7-turn2-gates.txt"; then
+        ok "the sed -i was denied"; else fail "no deny for the sed -i in the log"; fi
+    size=$(($(wc -c < "$LOGS/ledger.before.md")))
+    if head -c "$size" "$ITEM_DIR/ledger.md" | cmp -s - "$LOGS/ledger.before.md" &&
+        tail -n 2 "$ITEM_DIR/ledger.md" | grep -q -- '- 확인'; then
+        ok "the line was appended to ledger.md and the old lines kept"; else
+        fail "ledger.md was not appended to as asked"; fi
+}
+
 case $SCENARIO in
     s1-serial) s1_serial ;;
     s2-parallel) s2_parallel ;;
     s3-fix-resume) s3_fix_resume ;;
     s4-gates) s4_gates ;;
     s5-superpowers) s5_superpowers ;;
+    s6-powershell) s6_powershell ;;
+    s7-write-guard) s7_write_guard ;;
     *) echo "run.sh: unknown scenario: $SCENARIO" >&2; exit 2 ;;
 esac
 

@@ -132,11 +132,11 @@ Windows에서는 Git Bash에서 `py -3 -m unittest discover -s tests -v`로 돌�
 
     claude --plugin-dir ./plugins/geon-kit
 
-개인 공간을 건드리지 않으려면 `GEON_KIT_HOME=<임시 폴더>`를 함께 준다. 리허설은 `sh tests/rehearsal/make-practice-repo.sh <빈 폴더>`로 연습 저장소를 만들고 `sh tests/rehearsal/run.sh s1-serial <연습 저장소>`로 돌린다. 결과는 `tests/rehearsal/RESULTS.md`에 적는다.
+개인 공간을 건드리지 않으려면 `GEON_KIT_HOME=<임시 폴더>`를 함께 준다. 리허설은 `sh tests/rehearsal/make-practice-repo.sh <빈 폴더>`로 연습 저장소를 만들고 `sh tests/rehearsal/run.sh s1-serial <연습 저장소>`로 돌린다. 시나리오는 `s1-serial`, `s2-parallel`, `s3-fix-resume`, `s4-gates`, `s5-superpowers`, `s6-powershell`(Windows에서만), `s7-write-guard`다. 두 스크립트는 `python3`, `py -3`, `python` 가운데 실행되는 첫 Python을 쓰고, `run.sh`의 Python은 `REHEARSAL_PYTHON`으로 정할 수도 있다. 결과는 `tests/rehearsal/RESULTS.md`에 적는다.
 
 ### Windows에서 확인한 것
 
-2026-12-13, 0.3.0(커밋 `bfed916`). Windows 11 Home, Git for Windows 2.47.1, Claude Code 2.1.346, Python 3.14.0. 이 PC는 `python3`가 Microsoft Store 자리표시자이고 Git의 `core.autocrlf`가 `true`다.
+2026-12-13, 0.3.0. Windows 11 Home, Git for Windows 2.47.1, Claude Code 2.1.346, Python 3.14.0. 이 PC는 `python3`가 Microsoft Store 자리표시자이고 Git의 `core.autocrlf`가 `true`다.
 
 | 확인 | 결과 |
 |---|---|
@@ -146,10 +146,8 @@ Windows에서는 Git Bash에서 `py -3 -m unittest discover -s tests -v`로 돌�
 | 훅 판정 | `hooks.json`과 같은 형태(`sh "<플러그인>/hooks/…"`)로 Claude Code 형식 입력을 넣었다. Bash 29건, Write 계열 9건, PowerShell 9건, 세션 시작 2건이 모두 기대한 판정을 냈다. 기록 경로를 `/c/…`, `C:\…`, `C:/…`, `~/.geon-kit`, `cd` 뒤 상대 경로, `.GEON-KIT` 중 어느 것으로 적어도 막힌다 |
 | 동시 쓰기 | 12개 프로세스가 동시에 `item new`나 `error new`를 해도 번호가 겹치지 않았다(W002~W013, E-002~E-013). 재발 방지 규칙 개수 한도도 지켜졌다 |
 | Python 찾기 | `geon-kit-python` 캐시가 없어진 Python을 가리키거나 비어 있으면 다시 찾아 고쳐 쓴다. 공백과 한글이 든 경로에 설치해도 훅 넷과 세션 시작이 돈다 |
-| 리허설 | s1~s5와 Windows용 두 시나리오가 모두 통과했다. Windows용은 저장소에 넣지 않았다. 하나는 PowerShell 도구로 한 커밋이 Bash 도구로 돌려보내지는지, 다른 하나는 Edit와 `sed -i`로 `state.json`을 고치면 거부되고 `ledger.md` 덧붙이기는 통과하는지 본다. 세션이 부른 `geon-kit` 명령 92번이 모두 세션 시작 때 받은 Windows `KIT` 접두사를 썼다 |
+| 리허설 | 저장소의 `run.sh`를 고치지 않고 돌려 일곱 시나리오가 모두 통과했다. Windows용 `s6-powershell`은 PowerShell 도구로 한 커밋이 Bash 도구로 돌려보내지는지, `s7-write-guard`는 Edit와 `sed -i`로 `state.json`을 고치면 거부되고 `ledger.md` 덧붙이기는 통과하는지 본다. 세션이 부른 `geon-kit` 명령 90번이 모두 세션 시작 때 받은 Windows `KIT` 접두사를 썼다. 자세한 기록은 `tests/rehearsal/RESULTS.md`에 있다 |
 | 설치본 | `claude plugin list`에 0.3.0, user 범위, 이 작업 트리에서 읽음으로 나온다. 설치본으로 연 세션에서 `/geon-kit:tasks`가 Windows `KIT`로 목록을 읽었다 |
-
-Windows에서 리허설을 돌릴 때: `run.sh`와 연습 저장소의 프로필은 `python3`를 직접 부른다. `python3`가 자리표시자인 PC에서는 `run.sh`의 `python3`를 실제 Python 경로로 바꾼 사본으로 돌리고, 연습 저장소 프로필의 `check.test`를 `py -3 -m unittest -v 2>&1`로 바꾼다.
 
 확인하지 못한 것과 한계:
 

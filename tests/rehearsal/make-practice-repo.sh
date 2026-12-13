@@ -22,10 +22,17 @@ git symbolic-ref HEAD refs/heads/main
 git config user.name "geon-kit practice"
 git config user.email "practice@example.invalid"
 
+# The Python check.test runs: python3, or the py launcher where python3 does not start
+# (on Windows python3 is often the Microsoft Store placeholder, which only prints a hint).
+TEST_PYTHON=python3
+if ! python3 -c 'import sys' > /dev/null 2>&1 && py -3 -c 'import sys' > /dev/null 2>&1; then
+    TEST_PYTHON="py -3"
+fi
+
 # The project space is ignored before anything else is written into it.
 mkdir .geon-kit
 printf '*\n' > .geon-kit/.gitignore
-cat > .geon-kit/profile.md <<'EOF'
+cat > .geon-kit/profile.md <<EOF
 ---
 name: practice
 base_branch: main
@@ -35,7 +42,7 @@ commit_convention: Conventional Commits, 한국어 설명
 check.format:
 check.lint:
 check.build:
-check.test: python3 -m unittest -v 2>&1
+check.test: $TEST_PYTHON -m unittest -v 2>&1
 check.integration:
 conventions:
 ---
