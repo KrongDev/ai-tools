@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional
 
-from . import GeonKitError, gitutil, items, limits, locking, paths, profile
+from . import GeonKitError, gitutil, items, limits, locking, open_text, paths, profile, write_text
 
 IN_FLIGHT = {"IMPLEMENTING", "IN_QA", "FIXING", "PASSED"}
 TRANSITIONS = {
@@ -34,7 +34,7 @@ def load(item_dir: Path) -> dict:
 def save(item_dir: Path, data: dict) -> None:
     path = Path(item_dir) / "state.json"
     tmp = path.with_name("state.json.tmp.%d" % os.getpid())
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    write_text(tmp, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
     os.replace(str(tmp), str(path))
 
 
@@ -52,7 +52,7 @@ def find_item_dir(cwd: Path, item_id: str) -> Path:
 
 
 def _append_ledger(item_dir: Path, line: str) -> None:
-    with (Path(item_dir) / "ledger.md").open("a", encoding="utf-8") as handle:
+    with open_text(Path(item_dir) / "ledger.md", "a") as handle:
         handle.write(line + "\n")
 
 
@@ -155,7 +155,7 @@ def _init(args) -> int:
                 "design": {"approved_at": None, "sha256": None},
                 "batches": [], "units": {}, "baseline": None, "waivers": [], "guards_added": 0}
         (folder / "units").mkdir(exist_ok=True)
-        (folder / "ledger.md").write_text("# 진행 기록 — %s\n\n" % args.id, encoding="utf-8")
+        write_text(folder / "ledger.md", "# 진행 기록 — %s\n\n" % args.id)
         save(folder, data)
     items.set_fields(home, args.id, project=str(main_root), branch=branch)
     print("item: %s\nbranch: %s\ndir: %s" % (args.id, branch, folder))
@@ -231,7 +231,7 @@ def _add(args) -> int:
         unit_id = "U%d" % number
         unit_dir = folder / "units" / unit_id
         unit_dir.mkdir(parents=True, exist_ok=True)
-        (unit_dir / "note.md").write_text(note, encoding="utf-8")
+        write_text(unit_dir / "note.md", note)
         data["units"][unit_id] = dict(_UNIT, title=args.title, extra=True, resolves=args.resolves)
         data["batches"].append([unit_id])
         save(folder, data)
@@ -398,7 +398,7 @@ def _answer(args) -> int:
         unit_record(load(folder), args.unit)
         path = folder / "units" / args.unit / "answers.md"
         path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as handle:
+        with open_text(path, "a") as handle:
             handle.write("- Q: %s\n  A: %s\n" % (_indented(question), _indented(answer)))
         _append_ledger(folder, "- %s %s answered: %s — %s" % (
             paths.now(), args.unit, " ".join(question.split()), " ".join(answer.split())))

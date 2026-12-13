@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import GeonKitError, design, errors, gitutil, limits, paths, profile, state
+from . import GeonKitError, design, errors, gitutil, limits, paths, profile, state, write_text
 
 RULES = [
     "- Do not commit or push. The orchestrator commits after QA passes.",
@@ -93,5 +93,5 @@ def write(cwd: Path, home: Path, item_id: str, unit_id: str) -> Path:
             ("Rules", "\n".join(RULES)),
         ])
         target = unit_dir / "brief.md"
-        target.write_text(text, encoding="utf-8")
+        write_text(target, text)
     return target

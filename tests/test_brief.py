@@ -43,10 +43,10 @@ class BriefTest(KitCase):
         self.assertIn("- check.lint: ruff\n- check.test: true\n- check.integration: make it\n"
                       "- conventions: docs/a.md", text_before)
         unit_dir = self.item_dir() / "units" / "U1"
-        self.assertIn(f"- fix: {unit_dir}/fix-<n>.md", text_before)
-        self.assertIn(f"- evidence: {unit_dir}/evidence/", text_before)
-        self.assertIn(f"- baseline: {self.item_dir()}/baseline/", text_before)
-        self.assertIn(f"- waivers: {self.item_dir()}/waivers.md", text_before)
+        self.assertIn(f"- fix: {unit_dir / 'fix-<n>.md'}", text_before)
+        self.assertIn(f"- evidence: {unit_dir / 'evidence'}/", text_before)
+        self.assertIn(f"- baseline: {self.item_dir() / 'baseline'}/", text_before)
+        self.assertIn(f"- waivers: {self.item_dir() / 'waivers.md'}", text_before)
         self.assertTrue((unit_dir / "evidence").is_dir())
         self.cli("unit", "start", item, "U1")
         self.assertIn(f"- Directory: {self.repo}", self._brief(item))

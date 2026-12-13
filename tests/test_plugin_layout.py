@@ -20,7 +20,7 @@ class LayoutTest(unittest.TestCase):
     def test_launcher_prints_version(self):
         done = subprocess.run([sys.executable, str(PLUGIN / "bin" / "geon-kit"), "--version"],
                               capture_output=True, text=True)
-        self.assertEqual(done.stdout.strip(), "geon-kit 0.2.0")
+        self.assertEqual(done.stdout.strip(), "geon-kit 0.3.0")
 
     def test_hooks_manifest(self):
         hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text())["hooks"]
@@ -30,10 +30,19 @@ class LayoutTest(unittest.TestCase):
                   if entry["matcher"] == "Write|Edit|MultiEdit|NotebookEdit"]
         self.assertEqual(len(writes), 1)
         self.assertIn("${CLAUDE_PLUGIN_ROOT}/hooks/pre-write", json.dumps(writes))
+        powershell = [entry for entry in hooks["PreToolUse"] if entry["matcher"] == "PowerShell"]
+        self.assertEqual(len(powershell), 1)
+        self.assertIn("${CLAUDE_PLUGIN_ROOT}/hooks/pre-powershell", json.dumps(powershell))
         commands = json.dumps(hooks)
-        self.assertIn("${CLAUDE_PLUGIN_ROOT}/bin/geon-kit", commands)
+        self.assertIn("${CLAUDE_PLUGIN_ROOT}/hooks/run", commands)
         self.assertIn("${CLAUDE_PLUGIN_ROOT}/hooks/pre-bash", commands)
         self.assertIn("${CLAUDE_PLUGIN_ROOT}/hooks/pre-write", commands)
+
+    def test_text_files_are_lf_in_every_checkout(self):
+        """The hooks are sh scripts: a CRLF checkout (Git for Windows) would break them."""
+        self.assertIn("* text=auto eol=lf", (ROOT / ".gitattributes").read_text(encoding="utf-8"))
+        for name in ("run", "pre-bash", "pre-write", "pre-powershell"):
+            self.assertNotIn(b"\r\n", (PLUGIN / "hooks" / name).read_bytes(), name)
 
     def test_every_skill_follows_the_form(self):
         from geon_kit import mdfront

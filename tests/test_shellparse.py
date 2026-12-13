@@ -405,3 +405,20 @@ class WritesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WindowsSpellingTest(unittest.TestCase):
+    """Git Bash on Windows: `git.exe`, quoted Windows program paths and drive folders."""
+
+    def test_exe_and_windows_program_paths_are_seen(self):
+        self.assertEqual(shellparse.find("git.exe commit -m x")["commits"], [None])
+        self.assertEqual(shellparse.find('"C:\\Program Files\\Git\\cmd\\git.exe" push')["pushes"][0]
+                         ["tool"], "git")
+        found = shellparse.find('"C:/Python/python.exe" "C:\\p\\bin\\geon-kit" waiver add W001 '
+                                '--target t --reason r')
+        self.assertEqual(len(found["waivers"]), 1)
+
+    def test_drive_folders_are_absolute(self):
+        self.assertEqual(shellparse.find("cd sub && cd C:/r && git commit -m x")["commits"],
+                         ["C:/r"])
+        self.assertEqual(shellparse.find("git -C 'C:\\a b' commit -m x")["commits"], ["C:\\a b"])

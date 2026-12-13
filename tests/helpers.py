@@ -53,13 +53,14 @@ class KitCase(unittest.TestCase):
 
     def git(self, *args, cwd=None):
         done = subprocess.run(["git", *args], cwd=str(cwd or self.repo), check=True,
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, encoding="utf-8")
         return done.stdout.strip()
 
     def write(self, rel, text, cwd=None):
         path = Path(cwd or self.repo) / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        with open(str(path), "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
         return path
 
     def cli(self, *args, repo=None, stdin=None):

@@ -9,9 +9,30 @@ import sys
 from collections import deque
 from pathlib import Path
 
-from . import GeonKitError, gitutil, paths, profile, protect, state
+from . import GeonKitError, gitutil, paths, profile, protect, state, write_text
 
 TAIL_LINES = 15
+
+
+def shell() -> str:
+    """The POSIX shell that runs a one-word command: /bin/sh, or on Windows the sh of Git
+    for Windows (the shell Claude Code's Bash tool runs), found on PATH or beside git."""
+    if os.name != "nt":
+        return "/bin/sh"
+    named = os.environ.get("CLAUDE_CODE_GIT_BASH_PATH")
+    if named and os.path.isfile(named):
+        return named
+    # Not `bash` from PATH: C:\Windows\System32\bash.exe starts WSL, another system.
+    found = shutil.which("sh")
+    if found:
+        return found
+    git = shutil.which("git")
+    if git:
+        for folder in list(Path(git).resolve().parents)[:3]:
+            for candidate in (folder / "usr" / "bin" / "sh.exe", folder / "bin" / "sh.exe"):
+                if candidate.is_file():
+                    return str(candidate)
+    return "sh"
 
 
 def run(command: list[str], out: Path, cwd: Path, header: str = "") -> int:
@@ -19,7 +40,7 @@ def run(command: list[str], out: Path, cwd: Path, header: str = "") -> int:
     append EXIT_CODE=<n>."""
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    argv = ["/bin/sh", "-c", command[0]] if len(command) == 1 else list(command)
+    argv = [shell(), "-c", command[0]] if len(command) == 1 else list(command)
     with out.open("wb") as handle:
         if header:
             handle.write((header + "\n").encode("utf-8"))
@@ -86,7 +107,7 @@ def _capture(args) -> int:
 
 def _check_command(args) -> tuple[str, Path]:
     """`check.<name>` from the profile, and where to run it: `--cwd`, else the top level
-    of `--repo`. The command is run whole by /bin/sh -c, as `baseline run` does."""
+    of `--repo`. The command is run whole by `sh -c` (`shell()`), as `baseline run` does."""
     meta = profile.load(Path(args.cwd) if args.cwd else args.repo)
     line = meta.get("check." + args.check, "").strip()
     if not line:
@@ -130,9 +151,8 @@ def _baseline_run(args) -> int:
     for name, command in profile.checks(meta):
         code = run([command], target / (name + ".txt"), top)
         results[name] = {"command": command, "exit": code, "file": "baseline/%s.txt" % name}
-    (target / "summary.json").write_text(
-        json.dumps({"sha": sha, "checks": results}, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8")
+    write_text(target / "summary.json",
+               json.dumps({"sha": sha, "checks": results}, ensure_ascii=False, indent=2) + "\n")
     with state.locked(folder):
         data = state.load(folder)
         data["baseline"] = {"sha": sha, "failed": [n for n, r in results.items() if r["exit"]]}

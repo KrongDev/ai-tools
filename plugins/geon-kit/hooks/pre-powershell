@@ -1,0 +1,11 @@
+#!/bin/sh
+# Hand a PowerShell tool call (Windows) through the same filter as a Bash call; the hook
+# sends what the gates would have judged back to the Bash tool. pre-bash is sourced, so
+# `$0` (this file) still names the hooks folder.
+# The hooks folder, from either slash: on Windows $0 may be C:\...\hooks\pre-bash.
+case $0 in
+  *[/\\]*) here=${0%[/\\]*} ;;
+  *) here=. ;;
+esac
+set -- pre-powershell
+. "$here/pre-bash"

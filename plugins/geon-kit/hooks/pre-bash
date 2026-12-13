@@ -1,27 +1,41 @@
 #!/bin/sh
 # Hand a Bash tool call to the gate only when it could matter: a git or gh command, a
 # geon-kit command or space (any case), or a path in the personal space GEON_KIT_HOME
-# names (as written, or with `~` for the home folder).
+# names (as written, or with `~` for the home folder). The hook to run is pre-bash, or
+# the one given as the first argument (pre-powershell reads PowerShell calls alike).
+hook=${1:-pre-bash}
 input=$(cat)
 case "$input" in
   *git*|*"gh "*|*[Gg][Ee][Oo][Nn]-[Kk][Ii][Tt]*|*GEON_KIT_HOME*|*waiver*|*discard*|*unblock*) ;;
   *)
     home=${GEON_KIT_HOME:-}
     [ -n "$home" ] || exit 0
-    case "$home" in
-      "~"|"~/"*) full="$HOME${home#?}" ;;
-      *) full=$home ;;
-    esac
-    short=$full
-    if [ -n "$HOME" ]; then
-      case "$full" in
-        "$HOME"/*) short="~${full#"$HOME"}" ;;
+    # On Windows the same folder has more spellings than this text test can list
+    # (`\` doubled in the JSON input, `/`, `/c/…`, any letter case): the gate decides.
+    if [ "${OS:-}" != "Windows_NT" ]; then
+      case "$home" in
+        "~"|"~/"*) full="$HOME${home#?}" ;;
+        *) full=$home ;;
       esac
-    fi
-    case "$input" in
-      *"$full"*|*"$short"*) ;;
-      *) exit 0 ;;
-    esac ;;
+      short=$full
+      if [ -n "$HOME" ]; then
+        case "$full" in
+          "$HOME"/*) short="~${full#"$HOME"}" ;;
+        esac
+      fi
+      case "$input" in
+        *"$full"*|*"$short"*) ;;
+        *) exit 0 ;;
+      esac
+    fi ;;
 esac
-dir=$(cd "$(dirname "$0")" && pwd)
-printf '%s' "$input" | python3 "$dir/../bin/geon-kit" hook pre-bash
+# The hooks folder, from either slash: on Windows $0 may be C:\...\hooks\pre-bash.
+case $0 in
+  *[/\\]*) here=${0%[/\\]*} ;;
+  *) here=. ;;
+esac
+# `run` is sourced and ends in exec: no second sh to start.
+set -- hook "$hook"
+. "$here/run" <<INPUT
+$input
+INPUT

@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 from helpers import KitCase
 from geon_kit import state
@@ -130,12 +131,18 @@ class CaptureTest(KitCase):
         sub = self.repo / "app 하위"
         sub.mkdir()
         out_file = self.tmp / "b.txt"
+        from geon_kit import paths
+
+        def printed():
+            # paths.native: on Windows `pwd` prints Git Bash's spelling (`/tmp/…`, `/c/…`)
+            return Path(paths.native(out_file.read_text(encoding="utf-8").splitlines()[1]))
+
         self.assertEqual(self.cli("capture", "--check", "build", "--out", str(out_file),
                                   "--cwd", str(sub))[0], 0)
-        self.assertEqual(out_file.read_text(encoding="utf-8").splitlines()[1], str(sub))
+        self.assertEqual(printed(), sub)
         self.assertEqual(self.cli("capture", "--check", "build", "--out", str(out_file),
                                   repo=sub)[0], 0)
-        self.assertEqual(out_file.read_text(encoding="utf-8").splitlines()[1], str(self.repo))
+        self.assertEqual(printed(), self.repo)
         code, _, _ = self.cli("capture", "--check", "integration", "--out", str(out_file))
         self.assertEqual(code, 4)
         self.assertTrue(out_file.read_text(encoding="utf-8").endswith("EXIT_CODE=4\n"))

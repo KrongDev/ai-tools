@@ -6,6 +6,8 @@ import shlex
 from pathlib import Path
 from typing import Optional
 
+from . import paths
+
 # Which geon-kit records a session may write with its own tools. Inside a project
 # space only the files the flow writes are open; everything else there, and the whole
 # personal space, is written by geon-kit commands only.
@@ -49,7 +51,7 @@ _APPEND_HOW = ("이 파일은 덧붙이기만 됩니다. 기존 내용을 그대
 
 def personal_space() -> Path:
     """The personal space as `paths.home` names it, without creating it."""
-    return Path(os.environ.get("GEON_KIT_HOME") or str(Path.home() / SPACE)).expanduser()
+    return Path(paths.native(os.environ.get("GEON_KIT_HOME") or str(Path.home() / SPACE)))
 
 
 def _real(path: Path) -> Path:
@@ -138,7 +140,8 @@ def appends_only(old: str, new: str) -> bool:
 
 def deny_reason(path: Path, kind: str) -> str:
     if kind in ("ledger", "qa"):
-        how = _APPEND_HOW % shlex.quote(str(path))
+        # The example is a Bash command: Git Bash on Windows reads `C:/…` as it is.
+        how = _APPEND_HOW % shlex.quote(Path(path).as_posix() if os.name == "nt" else str(path))
     else:
         how = _HOW.get(kind, _HOW["space"])
     return "geon-kit이 관리하는 기록입니다: %s. %s" % (path, how)

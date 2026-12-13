@@ -152,13 +152,13 @@ class ReportTest(KitCase):
         self.assertEqual(self.cli("resume-info", item)[1].strip(), "next: U1 start")
         path = self.item_dir() / "design.md"
         approved = path.read_text(encoding="utf-8")
-        path.write_text(approved + "\n수정\n", encoding="utf-8")
+        self.write(path, approved + "\n수정\n")
         self.assertEqual(self.cli("resume-info", item)[1].strip(),
                          "next: design (changed after approval)")
         path.unlink()
         self.assertEqual(self.cli("resume-info", item)[1].strip(),
                          "next: design (changed after approval)")
-        path.write_text(approved, encoding="utf-8")
+        self.write(path, approved)
         self.assertEqual(self.cli("resume-info", item)[1].strip(), "next: U1 start")
 
     # R40 (Task 4 and Task 9 deferred lines)

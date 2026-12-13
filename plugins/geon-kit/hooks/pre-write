@@ -6,13 +6,25 @@ case "$input" in
   *)
     home=${GEON_KIT_HOME:-}
     [ -n "$home" ] || exit 0
-    case "$home" in
-      "~"|"~/"*) home="$HOME${home#?}" ;;
-    esac
-    case "$input" in
-      *"$home"*) ;;
-      *) exit 0 ;;
-    esac ;;
+    # On Windows the same folder has more spellings than this text test can list
+    # (`\` doubled in the JSON input, `/`, any letter case): the guard decides.
+    if [ "${OS:-}" != "Windows_NT" ]; then
+      case "$home" in
+        "~"|"~/"*) home="$HOME${home#?}" ;;
+      esac
+      case "$input" in
+        *"$home"*) ;;
+        *) exit 0 ;;
+      esac
+    fi ;;
 esac
-dir=$(cd "$(dirname "$0")" && pwd)
-printf '%s' "$input" | python3 "$dir/../bin/geon-kit" hook pre-write
+# The hooks folder, from either slash: on Windows $0 may be C:\...\hooks\pre-bash.
+case $0 in
+  *[/\\]*) here=${0%[/\\]*} ;;
+  *) here=. ;;
+esac
+# `run` is sourced and ends in exec: no second sh to start.
+set -- hook pre-write
+. "$here/run" <<INPUT
+$input
+INPUT

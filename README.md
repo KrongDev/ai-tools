@@ -9,8 +9,10 @@ Claude Code 플러그인 마켓플레이스다. 지금은 플러그인 `geon-kit
 
 - Python 3.9 이상(표준 라이브러리만 쓴다. 설치할 패키지는 없다)
 - git 2.25 이상
-- macOS 또는 Linux(Windows는 지원하지 않는다)
+- macOS, Linux 또는 Windows
 - Claude Code
+
+Windows에서는 Git for Windows가 있어야 한다(Claude Code의 Bash 도구와 훅이 그 안의 Git Bash로 돈다). 훅은 `python3`, `py -3`, `python` 순으로 실제로 실행되는 Python을 찾는다. Windows의 `python3`는 Microsoft Store 자리표시자라서 실행되지 않는 경우가 많기 때문이다. 찾은 Python의 경로는 사용자 임시 폴더의 `geon-kit-python` 파일에 적어 두고 다음 훅부터 그대로 쓴다. Python을 바꿨으면 이 파일을 지운다. 셋 다 안 되면 환경 변수 `GEON_KIT_PYTHON`에 `python.exe` 경로를 준다.
 
 ## 설치
 
@@ -19,7 +21,9 @@ Claude Code 세션 안에서:
     /plugin marketplace add <이 저장소 경로>
     /plugin install geon-kit@geon-tools
 
-`<이 저장소 경로>`는 이 저장소를 받아 둔 로컬 폴더(예: `~/dev/ai-tools`)다. 설치한 뒤 새 세션을 열면 세션 시작 때 작업 규칙이 들어온다.
+`<이 저장소 경로>`는 이 저장소를 받아 둔 로컬 폴더(예: `~/dev/ai-tools`, Windows는 `C:\Users\<나>\dev\ai-tools`)다. 설치한 뒤 새 세션을 열면 세션 시작 때 작업 규칙이 들어온다. 터미널에서는 `claude plugin marketplace add <이 저장소 경로>`와 `claude plugin install geon-kit@geon-tools --scope user`로 같은 일을 한다.
+
+로컬 폴더로 추가한 마켓플레이스는 그 폴더의 플러그인(`plugins/geon-kit/`)을 세션마다 그대로 읽는다. 그래서 저장소의 작업 트리를 고치거나 브랜치를 바꾸면 다음 세션부터 그대로 반영되고, 저장소를 옮기거나 지우면 플러그인이 동작하지 않는다.
 
 ## 명령
 
@@ -65,10 +69,11 @@ Claude Code 세션 안에서:
 
 | 장치 | 걸리는 때 | 하는 일 |
 |---|---|---|
-| 세션 주입 | 세션 시작, 재개, `/clear`, 압축 직후 | 작업 규칙, 이 프로젝트의 재발 방지 규칙 요약, 이 저장소에 진행 중인 작업이 있으면 그 번호와 `/geon-kit:resume <번호>`를 세션에 넣는다. |
+| 세션 주입 | 세션 시작, 재개, `/clear`, 압축 직후 | 작업 규칙, 이 프로젝트의 재발 방지 규칙 요약, 이 저장소에 진행 중인 작업이 있으면 그 번호와 `/geon-kit:resume <번호>`를 세션에 넣는다. Windows에서는 이 컴퓨터에서 쓸 `KIT` 접두사(훅을 실행한 Python의 경로와 `bin/geon-kit`)와, git·gh·`KIT` 명령은 Bash 도구로만 실행하라는 안내도 넣는다. |
 | commit 게이트 | Claude가 `git commit`을 실행하기 직전 | 그 작업 트리에 진행 중인 기능 단위가 있으면 Claude가 직접 하는 `git commit`을 거부한다. 거부 이유는 단위의 상태에 따라 다르다. QA를 통과한 단위(`PASSED`)면 단위 커밋 명령(`geon-kit unit commit`)을 쓰라고, 아직 QA를 통과하지 않은 단위면 통과할 때까지 그 작업 트리에서는 아무것도 커밋할 수 없다고, 변경이 남은 막힌 단위면 이어서 할지, 치워 둘지(park), 버릴지(discard)는 사용자가 정한다고 알린다. 명령이 어느 작업 트리에서 커밋하는지 알 수 없으면(변수에 담긴 경로 등) 승인을 요청하고, 단위 기록(`state.json`)을 읽지 못하면 `geon-kit 게이트 오류: …`로 승인을 요청한다. 진행 중인 단위가 없으면 관여하지 않는다. |
 | push 승인 | Claude가 `git push`, `gh pr create`, `gh pr merge`, `gh release create`를 실행하기 직전 | 항상 사용자 승인을 요청하고(`원격으로 내보내는 명령입니다 (브랜치: …)`), 내보내는 브랜치를 refspec에서 읽어 모두 보여 준다. 그중에 main, master, 프로필의 기준 브랜치(`base_branch`)나 프로필에 적은 보호 브랜치(`protected_branches`)가 있거나, `--all`, `--mirror`처럼 브랜치를 하나로 이름 댈 수 없으면 `경고: 보호 브랜치입니다.`를 붙인다. |
 | 쓰기 보호 | Claude가 Write·Edit·MultiEdit·NotebookEdit 도구로 쓰기 직전, 그리고 Bash의 `>`, `>>`, `tee`, `sed -i`, `cp`, `mv`, `rm` 실행 직전 | 명령이 쓰는 기록(`state.json`, `waivers.md`, 기준선, 구현 지시, 사용자 답, 검사 근거, 작업 카드, ErrorLog, 개인 공간 전체)을 고치려 하면 거부하고 `geon-kit이 관리하는 기록입니다: <경로>. …`로 대신 쓸 명령을 알려 준다. `ledger.md`와 `qa.md`는 덧붙이기만 되어서, 앞의 내용을 그대로 두고 끝에 붙이는 쓰기만 통과한다(Bash에서는 `>>`, `tee -a`; `>`는 파일이 아직 없을 때만, 지우기는 항상 거부). 세션과 에이전트가 쓰는 기록(`profile.md`, `design.md`, `plan.md`, `report.md`, `conflict-<U>.md`, `integration-<k>.md`, `impl.md`, `fix-<r>.md` 등)과 worktree 안은 그대로 둔다. Bash의 대상 경로는 `cd` 위치를 기준으로 풀고, 변수에 담긴 경로는 `.geon-kit`(또는 개인 공간)이 글자에 들어 있을 때만 확인한다. 파이썬 같은 프로그램 안의 파일 쓰기와 그 밖의 파일 쓰기 명령(`truncate`, `dd`, `ln`, `touch`, `install`, `perl -pi`, `find -delete`, `find … -exec`, `xargs rm` 등)은 보지 못한다. `env`, `sudo`, `nohup`, `command`, `exec`, `time` 뒤의 쓰기는 보지만, `timeout`, `nice`, `stdbuf`로 감싼 쓰기는 보지 못한다. |
+| PowerShell 돌려보내기 | Windows에서 Claude가 PowerShell 도구로 명령을 실행하기 직전 | 게이트는 Bash 명령만 읽는다. 그래서 PowerShell 명령에 커밋, push, 사용자 승인 명령, `geon-kit` 명령이 들어 있거나 기록 공간(`.geon-kit`, 개인 공간)이 적혀 있으면 거부하고 `geon-kit 게이트는 Bash 도구의 명령만 읽습니다. …`로 Bash 도구에서 다시 실행하라고 알린다. 읽기만 하는 명령(`git status`, `git log`)과 그 밖의 명령은 그대로 둔다. |
 
 같은 훅은 사용자만 정할 수 있는 세 가지에도 승인을 요청한다.
 
@@ -84,6 +89,7 @@ Claude Code 세션 안에서:
 - 에이전트가 얼마나 묻지 않고 명령을 실행하는지는 세션의 권한 모드가 정한다. 플러그인은 권한 모드를 바꿀 수 없다.
 - 플러그인은 사용자 설정(`~/.claude/settings.json`)을 스스로 고치지 않는다.
 - `profile.md`는 준비 단계에서 세션이 초안을 쓰는 파일이라 쓰기 보호가 막지 않는다. 그래서 에이전트가 QA가 돌릴 검사 명령(`check.*`)을 바꿀 수 있다.
+- PowerShell 명령은 셸 문법으로 대강 읽는다. 기록 공간을 글자로 적지 않은 PowerShell 쓰기(변수에 담은 경로 등)와 PowerShell 안에서 부르는 다른 프로그램의 파일 쓰기는 보지 못한다.
 
 ## 예전 전역 git 훅 걷어 내기
 
@@ -114,6 +120,8 @@ Claude Code 세션 안에서:
 
     python3 -m unittest discover -s tests -v
     /usr/bin/python3 -m unittest discover -s tests -v
+
+Windows에서는 Git Bash에서 `py -3 -m unittest discover -s tests -v`로 돌린다. 저장소의 `.gitattributes`가 모든 텍스트 파일을 LF로 받게 한다. Git for Windows는 기본으로 CRLF로 받는데, 그러면 `sh` 훅이 깨진다.
 
 매니페스트 검사:
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import GeonKitError
+from . import GeonKitError, write_text
 
 _FENCE = "---"
 
@@ -36,4 +36,4 @@ def write(path: Path, meta: dict, body: str) -> None:
             raise GeonKitError("frontmatter value for %r contains a newline" % key)
         out.append("%s: %s" % (key, value) if value else "%s:" % key)
     out.append(_FENCE)
-    Path(path).write_text("\n".join(out) + "\n" + body, encoding="utf-8")
+    write_text(path, "\n".join(out) + "\n" + body)

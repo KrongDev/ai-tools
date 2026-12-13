@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -12,6 +14,8 @@ from . import gate, gitutil, limits, mdfront, paths, profile, protect, report, s
 SKILL = Path(__file__).resolve().parents[2] / "skills" / "working-rules" / "SKILL.md"
 FALLBACK_RULES = "# geon-kit working rules"
 DISCARD_LIST_MAX = 20
+POWERSHELL_REASON = ("geon-kit 게이트는 Bash 도구의 명령만 읽습니다. 이 명령(%s)은 PowerShell 도구가 "
+                     "아니라 Bash 도구로, Bash 문법으로 다시 실행하세요.")
 KIND_NAMES = {"commits": "커밋", "pushes": "push", "waivers": "예외 허용(waiver add)",
               "discards": "단위 버리기(unit discard)",
               "resets": "조치 횟수 초기화(unit unblock --reset-rounds)"}
@@ -49,7 +53,7 @@ def _folder(hint: Optional[str], cwd: Path) -> Optional[Path]:
         return cwd
     if _unresolvable(hint):
         return None
-    return Path(os.path.normpath(os.path.join(str(cwd), os.path.expanduser(hint))))
+    return Path(os.path.normpath(os.path.join(str(cwd), paths.native(hint))))
 
 
 # ---- commits ----
@@ -219,10 +223,10 @@ def _ask_reasons(found: dict, cwd: Path) -> list:
 
 def _write_text(write: dict) -> str:
     """A Bash write target as written, taken from its folder (`cd`) when relative."""
-    path = os.path.expanduser(write["path"])
+    path = paths.native(write["path"])
     if write["dir"] is None or os.path.isabs(path):
         return path
-    return os.path.join(os.path.expanduser(write["dir"]), path)
+    return os.path.join(paths.native(write["dir"]), path)
 
 
 def _write_target(write: dict, cwd: Path) -> Optional[Path]:
@@ -231,7 +235,7 @@ def _write_target(write: dict, cwd: Path) -> Optional[Path]:
     links, as `protect.classify` does."""
     if _unresolvable(write["path"]):
         return None
-    path = os.path.expanduser(write["path"])
+    path = paths.native(write["path"])
     if os.path.isabs(path):
         return Path(path)
     folder = _folder(write["dir"], cwd)
@@ -244,7 +248,7 @@ def _unresolved_text(write: dict, cwd: Path, home: Optional[Path]) -> str:
     unless the path climbs out with `..`; in a record folder, or one that cannot be
     resolved, the folder stays in the text, so a variable path there still names the
     space."""
-    path = os.path.expanduser(write["path"])
+    path = paths.native(write["path"])
     if os.path.isabs(path):
         return path
     folder = _folder(write["dir"], cwd)
@@ -263,6 +267,8 @@ def _names_a_space(text: str, home: Optional[Path]) -> bool:
         personal = str(home if home is not None else protect.personal_space()).rstrip(os.sep)
     except Exception:
         return False
+    # normcase: on Windows either slash and any letter case name the same folder.
+    text, personal = os.path.normcase(text), os.path.normcase(personal)
     return bool(personal) and (text == personal or text.startswith(personal + os.sep))
 
 
@@ -305,7 +311,7 @@ def _into_folders(writes: list, cwd: Path) -> list:
         if target is None or not os.path.isdir(str(target)):
             out.append(write)
             continue
-        out.extend(dict(write, path=os.path.join(write["path"], name), sources=None)
+        out.extend(dict(write, path=posixpath.join(write["path"], name), sources=None)
                    for name in names)
     return out
 
@@ -384,6 +390,69 @@ def pre_bash(args) -> int:
     return 0
 
 
+# ---- PowerShell tool (Windows) ----
+
+_KIT_PROGRAM = re.compile(r"""(?:^|[\s"'/\\])geon-kit(?:\.exe)?(?=$|[\s"';|&)])""")
+
+
+def _runs_kit(command: str) -> bool:
+    """Whether a command line names the geon-kit program (`…/bin/geon-kit`) as a word."""
+    return bool(_KIT_PROGRAM.search(command))
+
+
+def _powershell_reasons(command: str, cwd: Path, home: Optional[Path]) -> list:
+    """What in a PowerShell tool call belongs in the Bash tool: the gates read Bash
+    commands only, so a commit, push, user-only approval, geon-kit command or anything
+    that names a geon-kit space is sent back there."""
+    found = shellparse.find(command)  # PowerShell's plain commands read as a shell's do
+    reasons = []
+    gated = [KIND_NAMES[key] for key in shellparse.GATED if found[key]]
+    if gated:
+        reasons.append(", ".join(gated))
+    if _runs_kit(command):
+        reasons.append("geon-kit 명령")
+    if _mentions_a_space(command, home) or any(
+            _names_a_space(os.path.join(str(cwd), _write_text(write)), home)
+            for write in found["writes"]):
+        reasons.append("geon-kit 기록을 건드리는 명령")
+    return reasons
+
+
+def _mentions_a_space(command: str, home: Optional[Path]) -> bool:
+    """Whether a command line's text names a project space or the personal space
+    anywhere in it (PowerShell cmdlets write files the shell reading cannot see)."""
+    if ".geon-kit" in command.lower() or "GEON_KIT_HOME" in command:
+        return True
+    try:
+        personal = str(home if home is not None else protect.personal_space()).rstrip("\\/")
+    except Exception:
+        return False
+    return bool(personal) and os.path.normcase(personal) in os.path.normcase(command)
+
+
+def pre_powershell(args) -> int:
+    """Denies a PowerShell tool call that a Bash call would have gated, naming the Bash
+    tool instead. On an internal error it asks when the text may hold such a command."""
+    command = None
+    try:
+        data = _read_input()
+        command = ((data or {}).get("tool_input") or {}).get("command")
+        if not isinstance(command, str) or not command:
+            return 0
+        cwd = Path((data or {}).get("cwd") or os.getcwd())
+        home = Path(args.home).expanduser() if args.home else None
+        reasons = _powershell_reasons(command, cwd, home)
+        if reasons:
+            _decide("deny", POWERSHELL_REASON % " / ".join(reasons))
+    except Exception as exc:
+        try:
+            if command and any(word in command.lower() for word in ("git", "gh ", "geon-kit")):
+                _decide("ask", "geon-kit 게이트 오류: %s" % (getattr(exc, "message", None) or exc))
+        except Exception:
+            pass
+    return 0
+
+
 # ---- writes to the records ----
 
 def _only_appends(tool: Optional[str], tool_input: dict, target: Path) -> bool:
@@ -423,11 +492,11 @@ def pre_write(args) -> int:
         named = tool_input.get("file_path") or tool_input.get("notebook_path")
         if not isinstance(named, str) or not named:
             return 0
-        text = os.path.join(str(data.get("cwd") or ""), os.path.expanduser(named))
+        text = os.path.join(str(data.get("cwd") or ""), paths.native(named))
         # The tools fold `..` in the text before writing, so the guard does too, before
         # `classify` resolves symbolic links.
         target = Path(os.path.normpath(os.path.join(data.get("cwd") or os.getcwd(),
-                                                    os.path.expanduser(named))))
+                                                    paths.native(named))))
         verdict, kind = protect.classify(target, home)
         if verdict == protect.FREE:
             return 0
@@ -453,8 +522,23 @@ def _rules_text() -> str:
         return FALLBACK_RULES
 
 
+def _windows_text() -> str:
+    """How KIT runs on Windows, where `python3` is often the Microsoft Store placeholder:
+    the Python that runs this hook, and the Bash tool rather than the PowerShell one."""
+    if os.name != "nt":
+        return ""
+    kit = '"%s" "%s"' % (Path(sys.executable).as_posix(),
+                         (Path(__file__).resolve().parents[2] / "bin" / "geon-kit").as_posix())
+    return ("\n\n## geon-kit on this computer (Windows)\n\n"
+            "Here `KIT` is `%s`, not `python3 …`: write that prefix literally in every geon-kit "
+            "command and every agent prompt that names KIT. Run git, gh and KIT commands with the "
+            "Bash tool, never the PowerShell tool: geon-kit's gates read Bash commands only, and "
+            "they refuse a commit, a push, a KIT command or a write to the records sent through "
+            "PowerShell." % kit)
+
+
 def _context(cwd: Path, home: Path) -> str:
-    rules = _rules_text()
+    rules = _rules_text() + _windows_text()
     in_repo, project = True, None
     try:
         gitutil.toplevel(cwd)
@@ -483,7 +567,7 @@ def session_start(args) -> int:
         try:
             text = _context(Path(data.get("cwd") or os.getcwd()), paths.home(args.home))
         except Exception:
-            text = _rules_text()
+            text = _rules_text() + _windows_text()
         _emit({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}})
     except Exception:
         pass
@@ -497,5 +581,7 @@ def register(subparsers) -> None:
                    ).set_defaults(func=pre_bash)
     sub.add_parser("pre-write", help="guard the records only geon-kit commands write"
                    ).set_defaults(func=pre_write)
+    sub.add_parser("pre-powershell", help="send gated PowerShell commands to the Bash tool"
+                   ).set_defaults(func=pre_powershell)
     sub.add_parser("session-start", help="inject the standing rules").set_defaults(
         func=session_start)

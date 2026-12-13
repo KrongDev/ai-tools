@@ -6,4 +6,10 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
 from geon_kit.cli import main  # noqa: E402
 
+if os.name == "nt":
+    # Claude Code reads UTF-8; a Windows pipe would get the ANSI code page and "\r\n".
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", newline="\n")
+
 sys.exit(main(sys.argv[1:]))

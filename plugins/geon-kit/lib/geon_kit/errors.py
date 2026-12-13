@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional
 
-from . import GeonKitError, limits, locking, paths, state
+from . import GeonKitError, limits, locking, paths, state, write_text
 
 _ERROR_LINE = re.compile(r"error|exception|failed|not found|undefined|expected", re.IGNORECASE)
 _VAGUE = ("조심", "주의한다", "careful")
@@ -41,7 +41,7 @@ def _load(home: Path) -> dict:
 def _atomic_write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp.%d" % os.getpid())
-    tmp.write_text(text, encoding="utf-8")
+    write_text(tmp, text)
     os.replace(str(tmp), str(path))
 
 

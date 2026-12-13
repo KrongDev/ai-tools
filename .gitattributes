@@ -1,0 +1,3 @@
+# Every text file is LF in every checkout: the hooks are sh scripts, and the records
+# geon-kit writes and hashes are LF on every system (Git for Windows defaults to CRLF).
+* text=auto eol=lf

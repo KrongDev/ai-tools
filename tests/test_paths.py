@@ -1,4 +1,5 @@
 import os
+from unittest import mock
 
 from helpers import KitCase
 from geon_kit import GeonKitError, paths
@@ -32,3 +33,20 @@ class PathsTest(KitCase):
     def test_now_uses_override(self):
         self.assertEqual(paths.now(), "2026-11-24T10:00:00")
         self.assertEqual(paths.today(), "2026-11-24")
+
+    def test_native_turns_git_bash_paths_into_windows_ones(self):
+        """Windows에서는 Git Bash 경로(/c/…)와 셸의 ~(HOME)를 Windows 경로로 바꾼다."""
+        with mock.patch.object(paths.os, "name", "nt"), \
+                mock.patch.dict(os.environ, {"HOME": "C:/Users/me"}):
+            self.assertEqual(paths.native("/c/Users/x/a b"), "C:/Users/x/a b")
+            self.assertEqual(paths.native("/d"), "D:/")
+            self.assertEqual(paths.native("~/.geon-kit"), "C:/Users/me/.geon-kit")
+            self.assertEqual(paths.native("C:/x"), "C:/x")
+            self.assertEqual(paths.native("rel/x"), "rel/x")
+            self.assertEqual(paths.native("//server/share"), "//server/share")
+
+    def test_native_leaves_posix_paths_alone(self):
+        """POSIX에서는 ~만 풀고 나머지는 그대로 둔다."""
+        with mock.patch.object(paths.os, "name", "posix"):
+            self.assertEqual(paths.native("/c/Users/x"), "/c/Users/x")
+            self.assertEqual(paths.native("/tmp/a"), "/tmp/a")

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import posixpath
 import re
 from typing import Optional
 
@@ -18,6 +19,8 @@ _DECLARE = {"export", "local", "declare", "readonly", "typeset"}
 _ASSIGNMENT = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.S)
 _VARIABLE = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
 _PYTHON = re.compile(r"^python(3(\.\d+)?)?$")
+# A Windows drive path (`C:/…`, `C:\…`), absolute in Git Bash as on Windows.
+_DRIVE = re.compile(r"^[A-Za-z]:[\\/]")
 _GH_PUSHES = (["pr", "create"], ["pr", "merge"], ["release", "create"])
 _GIT_VALUE_OPTIONS = {"-c", "--git-dir", "--namespace", "--super-prefix"}
 _PUSH_VALUE_OPTIONS = {"--repo", "--push-option", "--receive-pack", "--exec"}
@@ -33,6 +36,13 @@ _DESCRIPTOR = re.compile(r"^[0-9]*-?$")  # the word after `>&` that names a desc
 _DEVICES = ("/dev/null", "/dev/stdout", "/dev/stderr")
 GATED = ("commits", "pushes", "waivers", "discards", "resets")
 UNKNOWN_DIR = "$OLDPWD"  # `cd -` and `popd`: a folder that cannot be named
+
+
+def _name(word: str) -> str:
+    """The program a command word runs: its last path part, either slash, without a
+    Windows `.exe` (Git Bash runs `git.exe` as `git`)."""
+    base = re.split(r"[\\/]", word)[-1]
+    return base[:-4] if base.lower().endswith(".exe") else base
 
 
 def find(command: str) -> dict:
@@ -534,7 +544,7 @@ def _command(words: list, ctx: _Context, found: dict, depth: int,
     if not argv:
         _assign(words, ctx)
         return
-    name = os.path.basename(argv[0])
+    name = _name(argv[0])
     if name in _DECLARE:
         _assign(argv[1:], ctx)
         return
@@ -546,7 +556,7 @@ def _command(words: list, ctx: _Context, found: dict, depth: int,
         return
     _file_writes(name, argv[1:], ctx.cd, found)
     for k, word in enumerate(argv):
-        base = os.path.basename(word)
+        base = _name(word)
         if base == "git":
             _git(argv[k:], ctx.cd, found)
         elif base == "gh" and argv[k + 1:k + 3] in _GH_PUSHES:
@@ -590,7 +600,7 @@ def _strip_prefixes(words: list) -> list:
         head = argv[0]
         if _ASSIGNMENT.match(head) or head in _PREFIXES:
             argv.pop(0)
-        elif os.path.basename(head) == "env":
+        elif _name(head) == "env":
             argv.pop(0)
             while argv and (_ASSIGNMENT.match(argv[0]) or argv[0].startswith("-")):
                 argv.pop(0)
@@ -601,15 +611,15 @@ def _strip_prefixes(words: list) -> list:
 
 def _join(base: Optional[str], path: str) -> str:
     """`path` taken from folder `base`, as `cd` does (`..` removed by name)."""
-    if base is not None and not path.startswith(("/", "~")):
-        path = os.path.join(base, path)
+    if base is not None and not path.startswith(("/", "~")) and not _DRIVE.match(path):
+        path = posixpath.join(base, path)
     if "$" in path or "`" in path:
         return path
-    return os.path.normpath(path)
+    return posixpath.normpath(path)
 
 
 def _cd(current: Optional[str], argv: list) -> Optional[str]:
-    if os.path.basename(argv[0]) == "popd":
+    if _name(argv[0]) == "popd":
         return UNKNOWN_DIR
     args, options = [], True
     for arg in argv[1:]:
@@ -620,7 +630,7 @@ def _cd(current: Optional[str], argv: list) -> Optional[str]:
         else:
             args.append(arg)
     if not args:
-        return UNKNOWN_DIR if os.path.basename(argv[0]) == "pushd" else "~"
+        return UNKNOWN_DIR if _name(argv[0]) == "pushd" else "~"
     if args[0] == "-" or args[0][:1] == "+":
         return UNKNOWN_DIR
     return _join(current, args[0])
@@ -655,7 +665,7 @@ def _shell_string(argv: list) -> Optional[str]:
 def _reads_script(words: list) -> bool:
     """Whether a shell among `words` reads its script from standard input."""
     for k, word in enumerate(words):
-        if os.path.basename(word) in _SHELLS:
+        if _name(word) in _SHELLS:
             i, dash_c, dash_s = _shell_options(words[k:])
             if not dash_c and (dash_s or i >= len(words) - k):
                 return True
@@ -832,7 +842,7 @@ def _sed_read(args: list, suffixes: bool = True) -> tuple:
 
 def _kit_program(word: str) -> bool:
     """A word that may run geon-kit: python, a geon-kit path, or an unexpanded `$…`."""
-    base = os.path.basename(word)
+    base = _name(word)
     return bool(_PYTHON.match(base)) or base == "geon-kit" or word.startswith(("$", "`"))
 
 

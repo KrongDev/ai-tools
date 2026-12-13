@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import GeonKitError, paths, state
+from . import GeonKitError, open_text, paths, state, write_text
 
 HEAD = "| 날짜 | 대상 | 범위 | 이유 |"
 WHOLE = "작업 전체"
@@ -33,9 +33,8 @@ def _add(args) -> int:
         today = paths.today()
         path = folder / "waivers.md"
         if not path.is_file():
-            path.write_text("# 허용된 예외 — %s\n\n%s\n| --- | --- | --- | --- |\n" % (args.id, HEAD),
-                            encoding="utf-8")
-        with path.open("a", encoding="utf-8") as handle:
+            write_text(path, "# 허용된 예외 — %s\n\n%s\n| --- | --- | --- | --- |\n" % (args.id, HEAD))
+        with open_text(path, "a") as handle:
             handle.write("| %s | %s | %s | %s |\n" % (today, target, scope, reason))
         data["waivers"].append({"date": today, "target": target, "scope": scope, "reason": reason})
         state.save(folder, data)

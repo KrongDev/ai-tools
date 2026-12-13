@@ -2,7 +2,9 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
+import unittest
 from pathlib import Path
 from unittest import mock
 
@@ -317,7 +319,10 @@ class HooksTest(KitCase):
         fake.mkdir()
         (fake / "python3").write_text("#!/bin/sh\necho PYTHON-RAN\n", encoding="utf-8")
         (fake / "python3").chmod(0o755)
-        env = dict(os.environ, PATH=f"{fake}{os.pathsep}{os.environ.get('PATH', '')}")
+        env = {key: value for key, value in os.environ.items() if key != "GEON_KIT_HOME"}
+        env["PATH"] = f"{fake}{os.pathsep}{os.environ.get('PATH', '')}"
+        # Named outright too: on Windows the launcher keeps the Python it found earlier.
+        env["GEON_KIT_PYTHON"] = str(fake / "python3")
         self.assertEqual(self.wrapper("ls -la", link, env), (0, ""))
         self.assertIn("PYTHON-RAN", self.wrapper("git status", link, env)[1])
 
@@ -508,6 +513,8 @@ class HooksTest(KitCase):
         (fake / "python3").chmod(0o755)
         env = {key: value for key, value in os.environ.items() if key != "GEON_KIT_HOME"}
         env["PATH"] = f"{fake}{os.pathsep}{os.environ.get('PATH', '')}"
+        # Named outright too: on Windows the launcher keeps the Python it found earlier.
+        env["GEON_KIT_PYTHON"] = str(fake / "python3")
         self.assertEqual(self.write_wrapper({"file_path": "/tmp/x/a.py"}, "/tmp/x", env), (0, ""))
         self.assertEqual(self.write_wrapper({"file_path": "/tmp/x/a.py"}, "/tmp/x",
                                             dict(env, GEON_KIT_HOME="")), (0, ""))
@@ -736,7 +743,9 @@ class HooksTest(KitCase):
                                                        "discard", "unblock")):
             self.skipTest("the temp folder path holds a word the wrapper looks for")
         env = dict(os.environ, HOME=str(base), GEON_KIT_HOME=str(base / "kit"))
-        for command in (f"echo x > {base}/kit/items/W001.md", "echo x > ~/kit/items/W001.md"):
+        # as_posix: a Bash command spells a Windows folder `C:/…` (`\` is an escape there)
+        for command in (f"echo x > {base.as_posix()}/kit/items/W001.md",
+                        "echo x > ~/kit/items/W001.md"):
             for value in (str(base / "kit"), "~/kit"):
                 self.assertEqual(self.wrapper_decision(command, base, dict(env, GEON_KIT_HOME=value)),
                                  "deny", (command, value))
@@ -757,3 +766,88 @@ class HooksTest(KitCase):
             decision = json.loads(out)["hookSpecificOutput"]
             self.assertEqual(decision["permissionDecision"], "deny", value)
             self.assertIn("item new / item status", decision["permissionDecisionReason"])
+
+
+class PowerShellHookTest(KitCase):
+    """PowerShell 도구(Windows)로 보낸 명령 중 게이트가 볼 것은 Bash 도구로 돌려보낸다."""
+
+    def decision(self, command, cwd=None):
+        payload = json.dumps({"tool_name": "PowerShell", "tool_input": {"command": command},
+                              "cwd": str(cwd or self.repo)})
+        code, out, _ = self.cli("hook", "pre-powershell", stdin=payload)
+        self.assertEqual(code, 0)
+        return json.loads(out)["hookSpecificOutput"] if out.strip() else None
+
+    def test_plain_commands_pass(self):
+        for command in ("git status", "git log --oneline -5", "npm test", "Get-ChildItem src"):
+            self.assertIsNone(self.decision(command), command)
+
+    def test_gated_commands_go_to_the_bash_tool(self):
+        for command in ("git commit -m 'x'", "git add -A; git commit -m x",
+                        "git push origin main", "gh pr create --fill",
+                        '& "C:/Python/python.exe" "C:/p/bin/geon-kit" item list',
+                        'python "C:\\p\\bin\\geon-kit" waiver add W001 --target t --reason r',
+                        "Get-Content .geon-kit/items/W001/ledger.md",
+                        "Set-Content -Path .GEON-KIT/items/W001/state.json -Value x",
+                        "git commit -m @'\nmessage\n'@"):
+            decision = self.decision(command)
+            self.assertIsNotNone(decision, command)
+            self.assertEqual(decision["permissionDecision"], "deny", command)
+            self.assertIn("Bash 도구", decision["permissionDecisionReason"], command)
+
+    def test_the_personal_space_is_seen_in_either_spelling(self):
+        card = self.home / "items" / "W001.md"  # the --home the hook gets
+        for spelled in (str(card), card.as_posix()):
+            decision = self.decision("Remove-Item '%s'" % spelled)
+            self.assertIsNotNone(decision, spelled)
+            self.assertEqual(decision["permissionDecision"], "deny", spelled)
+
+    def test_wrapper_denies_a_commit(self):
+        payload = json.dumps({"tool_name": "PowerShell", "cwd": str(self.repo),
+                              "tool_input": {"command": "git commit -m x"}}, ensure_ascii=False)
+        done = subprocess.run(["sh", str(PLUGIN / "hooks" / "pre-powershell")],
+                              input=payload.encode("utf-8"), capture_output=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        decision = json.loads(done.stdout)["hookSpecificOutput"]
+        self.assertEqual(decision["permissionDecision"], "deny")
+
+
+class WindowsSessionNoteTest(KitCase):
+    """Windows에서는 세션 시작 때 KIT를 이 Python으로 적어 주고, Bash 도구를 쓰라고 알린다."""
+
+    def context(self):
+        payload = json.dumps({"hook_event_name": "SessionStart", "cwd": str(self.repo)})
+        code, out, _ = self.cli("hook", "session-start", stdin=payload)
+        self.assertEqual(code, 0)
+        return json.loads(out)["hookSpecificOutput"]["additionalContext"]
+
+    def test_note_names_this_python_and_the_bash_tool(self):
+        from geon_kit import hooks
+        with mock.patch.object(hooks.os, "name", "nt"):
+            text = hooks._windows_text()
+        self.assertIn("geon-kit on this computer (Windows)", text)
+        self.assertIn('"%s"' % Path(sys.executable).as_posix(), text)
+        self.assertIn('/bin/geon-kit"', text)
+        self.assertIn("PowerShell", text)
+
+    def test_note_only_on_windows(self):
+        text = self.context()
+        if os.name == "nt":
+            self.assertIn("geon-kit on this computer (Windows)", text)
+        else:
+            self.assertNotIn("geon-kit on this computer", text)
+
+
+@unittest.skipUnless(os.name == "nt", "Git Bash paths exist on Windows only")
+class GitBashPathTest(KitCase):
+    """Bash 명령이 /c/… 형태로 적은 기록 경로도 Windows 경로로 풀어 막는다."""
+
+    def test_write_to_a_record_spelled_the_git_bash_way_is_denied(self):
+        state = self.repo / ".geon-kit" / "items" / "W001" / "state.json"
+        state.parent.mkdir(parents=True)
+        state.write_text("{}\n", encoding="utf-8")
+        drive, rest = state.as_posix().split(":", 1)
+        payload = json.dumps({"tool_name": "Bash", "cwd": str(self.tmp), "tool_input": {
+            "command": "echo x > '/%s%s'" % (drive.lower(), rest)}})
+        code, out, _ = self.cli("hook", "pre-bash", stdin=payload)
+        self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "deny")

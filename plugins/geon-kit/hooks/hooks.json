@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/bin/geon-kit\" hook session-start",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run\" hook session-start",
             "timeout": 10
           }
         ]
@@ -19,6 +19,16 @@
           {
             "type": "command",
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-bash\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-powershell\"",
             "timeout": 10
           }
         ]

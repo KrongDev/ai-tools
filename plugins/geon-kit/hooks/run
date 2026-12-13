@@ -1,0 +1,38 @@
+#!/bin/sh
+# Run bin/geon-kit with a Python 3.9 or later: GEON_KIT_PYTHON when set, else python3.
+# On Windows python3 is often the Microsoft Store placeholder, which only prints a hint,
+# so there each of python3, the py launcher and python is tried until one starts; the
+# interpreter found is kept in the user's temp folder, so later hooks skip the search.
+# The wrappers beside this file source it (`. run`) rather than start another sh, which
+# costs a noticeable fraction of a second on Windows; `$0` then names one of them.
+# The hooks folder, from either slash: on Windows $0 may be C:\...\hooks\pre-bash.
+case $0 in
+  *[/\\]*) here=${0%[/\\]*} ;;
+  *) here=. ;;
+esac
+kit="$here/../bin/geon-kit"
+if [ -n "${GEON_KIT_PYTHON:-}" ]; then
+  exec "$GEON_KIT_PYTHON" "$kit" "$@"
+fi
+if [ "${OS:-}" != "Windows_NT" ]; then
+  exec python3 "$kit" "$@"
+fi
+# UTF-8 for every file and pipe, whatever the Windows code page.
+PYTHONUTF8=1
+export PYTHONUTF8
+cache="${TMPDIR:-${TEMP:-/tmp}}/geon-kit-python"
+if [ -r "$cache" ] && IFS= read -r found < "$cache" && [ -n "$found" ] && [ -f "$found" ]; then
+  exec "$found" "$kit" "$@"
+fi
+probe='import sys; sys.exit(1) if sys.version_info < (3, 9) else sys.stdout.write(sys.executable)'
+for candidate in python3 "py -3" python; do
+  # $candidate is split on purpose: "py -3" is the launcher and its option.
+  found=$($candidate -c "$probe" 2>/dev/null </dev/null) && [ -n "$found" ] && [ -f "$found" ] && break
+  found=
+done
+if [ -z "$found" ]; then
+  echo "geon-kit: Python 3.9 이상을 찾지 못했습니다(python3, py -3, python). GEON_KIT_PYTHON에 python.exe 경로를 지정하세요." >&2
+  exit 1
+fi
+printf '%s\n' "$found" > "$cache.$$" 2>/dev/null && mv -f "$cache.$$" "$cache" 2>/dev/null
+exec "$found" "$kit" "$@"
