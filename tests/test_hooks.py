@@ -821,10 +821,11 @@ class WindowsSessionNoteTest(KitCase):
         self.assertEqual(code, 0)
         return json.loads(out)["hookSpecificOutput"]["additionalContext"]
 
+    # Windows only: patching os.name elsewhere would make pathlib build WindowsPath and fail.
+    @unittest.skipUnless(os.name == "nt", "the note exists on Windows only")
     def test_note_names_this_python_and_the_bash_tool(self):
         from geon_kit import hooks
-        with mock.patch.object(hooks.os, "name", "nt"):
-            text = hooks._windows_text()
+        text = hooks._windows_text()
         self.assertIn("geon-kit on this computer (Windows)", text)
         self.assertIn('"%s"' % Path(sys.executable).as_posix(), text)
         self.assertIn('/bin/geon-kit"', text)
